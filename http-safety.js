@@ -9,7 +9,7 @@
    prompt), package.json, the lockfile, the test suite, and any
    scratch folder left in the folder.
 
-   The app only ever needs five files. Anything else is refused with
+   The app only ever needs six files. Anything else is refused with
    a 404 before the static middleware is reached, so .env, .git,
    node_modules, scripts/, articles/, diff/, tmp/ and any future
    private file are unreachable by default. This is an allowlist,
@@ -39,7 +39,7 @@
 
     /* The complete public surface of the app. index.html is served for
        "/", which is what the allowlist entry below covers. */
-    var PUBLIC_FILES = ["index.html", "style.css", "app.js", "backup.js", "journal.js"];
+    var PUBLIC_FILES = ["index.html", "style.css", "app.js", "backup.js", "journal.js", "wisdom.js"];
 
     var NOT_FOUND_MESSAGE = "Not found.";
     var BAD_JSON_MESSAGE = "Please send valid JSON.";
@@ -55,7 +55,7 @@
     }
 
     /* True only for "/" (which the static middleware answers with
-       index.html) and for the five published files. */
+       index.html) and for the six published files. */
     function isPublicPath(pathname, publicFiles) {
         if (typeof pathname !== "string") {
             return false;

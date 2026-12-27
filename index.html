@@ -4,6 +4,29 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Skolar</title>
+    <script>
+        /* --- theme bootstrap: start --- */
+        /* Runs before the stylesheet is parsed, so the first paint already has
+           the right theme. Keep the key and the values in sync with the
+           Appearance screen below. */
+        (function () {
+            try {
+                var stored = localStorage.getItem("skolar.theme");
+                var theme = stored === "light" || stored === "dark" ? stored : null;
+
+                if (!theme) {
+                    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+                        ? "dark"
+                        : "light";
+                }
+
+                document.documentElement.setAttribute("data-theme", theme);
+            } catch (error) {
+                document.documentElement.setAttribute("data-theme", "light");
+            }
+        })();
+        /* --- theme bootstrap: end --- */
+    </script>
     <link rel="stylesheet" href="style.css">
 </head>
 
@@ -44,7 +67,7 @@
                 </span>
             </button>
 
-            <button class="feature-card">
+            <button class="feature-card" onclick="openTasks()">
                 <span class="feature-icon">✅</span>
                 <span class="feature-title">Tasks</span>
                 <span class="feature-description">
@@ -60,7 +83,7 @@
                 </span>
             </button>
 
-            <button class="feature-card">
+            <button class="feature-card" onclick="openWisdom()">
                 <span class="feature-icon">📖</span>
                 <span class="feature-title">Wisdom</span>
                 <span class="feature-description">
@@ -126,6 +149,7 @@
     <script src="app.js"></script>
     <script src="backup.js"></script>
     <script src="journal.js"></script>
+    <script src="wisdom.js"></script>
 
     <script>
         function openChat() {
@@ -166,6 +190,12 @@
                             <span class="study-option-desc">View and organise your courses.</span>
                         </button>
 
+                        <button type="button" class="study-option clickable" onclick="openTasks()">
+                            <span class="study-option-icon">✅</span>
+                            <span class="study-option-title">Tasks</span>
+                            <span class="study-option-desc">Track assignments and study to-dos.</span>
+                        </button>
+
                         <button type="button" class="study-option clickable" onclick="openRevision()">
                             <span class="study-option-icon">📝</span>
                             <span class="study-option-title">Topics &amp; Revision</span>
@@ -202,6 +232,12 @@
                             <span class="study-option-desc">Generate practice questions from your own topics.</span>
                         </button>
 
+                        <button type="button" class="study-option clickable" onclick="openWisdom()">
+                            <span class="study-option-icon">📖</span>
+                            <span class="study-option-title">Wisdom</span>
+                            <span class="study-option-desc">One reflection a day, and a collection to browse.</span>
+                        </button>
+
                         <button type="button" class="study-option clickable" onclick="openJournal()">
                             <span class="study-option-icon">📔</span>
                             <span class="study-option-title">Private Journal</span>
@@ -211,8 +247,20 @@
                         <button type="button" class="study-option clickable" onclick="openNotifications()">
                             <span class="study-option-icon">🔔</span>
                             <span class="study-option-title">Reminders</span>
-                            <span class="study-option-desc">Assessment deadlines and planned sessions, in one calm list.</span>
+                            <span class="study-option-desc">Tasks, assessment deadlines and planned sessions, in one calm list.</span>
                             ${unreadNotifications ? `<span class="notification-badge"><span aria-hidden="true">${unreadNotifications > 99 ? "99+" : unreadNotifications}</span><span class="visually-hidden"> unread ${unreadNotifications === 1 ? "reminder" : "reminders"}</span></span>` : ""}
+                        </button>
+
+                        <button type="button" class="study-option clickable" onclick="openAppearanceSettings()">
+                            <span class="study-option-icon">🎨</span>
+                            <span class="study-option-title">Appearance</span>
+                            <span class="study-option-desc">Choose a light, dark or device-matched look.</span>
+                        </button>
+
+                        <button type="button" class="study-option clickable" onclick="openTypographySettings()">
+                            <span class="study-option-icon">🔤</span>
+                            <span class="study-option-title">Typography</span>
+                            <span class="study-option-desc">Choose a text size and line spacing for every page.</span>
                         </button>
 
                         <button type="button" class="study-option clickable" onclick="openBackup()">
@@ -1215,9 +1263,11 @@
                 };
             }
 
-            if (days >= 1) {
+            const calendarDays = calendarDaysUntil(timestamp);
+
+            if (calendarDays >= 1) {
                 return {
-                    label: days + (days === 1 ? " day left" : " days left"),
+                    label: calendarDays + (calendarDays === 1 ? " day left" : " days left"),
                     detail: "",
                     overdue: false
                 };
@@ -2761,141 +2811,456 @@
             return "Good evening";
         }
 
-        function todayProgressHTML(stats) {
-            const summary = stats.topics
-                ? `${stats.completedTopics} of ${stats.topics} topics (${stats.topicPercent}%)`
-                : "No topics yet";
+        /* --- Today helpers --- */
 
-            return `
-                <div class="progress-block">
-                    <div class="progress-label">
-                        <span>Topic completion</span>
-                        <span>${escapeHTML(summary)}</span>
-                    </div>
-                    <div class="progress-track">
-                        <div class="progress-fill" style="width: ${stats.topicPercent}%"></div>
-                    </div>
-                </div>
+        function todayElement(tag, className, text) {
+            const element = document.createElement(tag);
 
-                <div class="stat-grid stat-grid-3">
-                    ${statTileHTML(stats.sessions, "Sessions planned")}
-                    ${statTileHTML(stats.completedSessions, "Sessions done")}
-                    ${statTileHTML(formatDuration(stats.totalMinutes), "Study time")}
-                    ${statTileHTML(stats.upcomingAssessments, "Upcoming assessments")}
-                </div>
-            `;
-        }
-
-        function openToday() {
-            const courses = loadCourses();
-
-            if (!courses.length) {
-                document.body.innerHTML = `
-                    <div class="study-page">
-                        <button class="back-button" onclick="openStudy()">← Back</button>
-
-                        <div class="study-heading">
-                            <h1>📌 Today</h1>
-                            <p>${escapeHTML(timeGreeting())} — here's where your study stands today.</p>
-                        </div>
-
-                        <div class="today-card empty-state">
-                            <h2>No courses added yet</h2>
-                            <p>Your day is built from your courses, topics and sessions. Add a course in My Courses and this fills in automatically.</p>
-                        </div>
-                    </div>
-                `;
-                return;
+            if (className) {
+                element.className = className;
             }
 
-            const today = todaySessions();
-            const nextAssessment = plannerUpcomingAssessments()[0] || null;
-            const revision = needsRevisionTopics();
-            const stats = overallStats();
+            if (typeof text === "string") {
+                element.textContent = text;
+            }
 
-            const plannedMinutes = today.planned.reduce(
-                (sum, item) => sum + sessionDurationMinutes(item),
-                0
+            return element;
+        }
+
+        /* Every action on Today is a button with its own listener, so no task,
+           class or assessment name is ever parsed as markup. */
+        function todayButton(className, label, action, accessibleName) {
+            const button = todayElement("button", className, label);
+
+            button.type = "button";
+
+            if (accessibleName) {
+                button.setAttribute("aria-label", accessibleName);
+            }
+
+            button.addEventListener("click", action);
+
+            return button;
+        }
+
+        function todayLink(label, action, accessibleName) {
+            return todayButton("today-link", label, action, accessibleName);
+        }
+
+        function todayCard(title, sub) {
+            const card = todayElement("div", "today-card");
+
+            card.appendChild(todayElement("h2", "today-title", title));
+
+            if (sub) {
+                card.appendChild(todayElement("p", "today-sub", sub));
+            }
+
+            return card;
+        }
+
+        function todayEmpty(text) {
+            return todayElement("p", "today-empty", text);
+        }
+
+        function countLabel(count, one, many) {
+            return count + " " + (count === 1 ? one : many);
+        }
+
+        /* --- Today screen --- */
+
+        function openToday() {
+            /* Each collection is read once, and nothing is written: opening
+               Today never changes a task, a reminder or the stored data. */
+            const courses = loadCourses();
+            const tasks = loadTasks();
+            const assessments = loadAssessments();
+            const sessions = loadSessions();
+            const timetable = loadTimetable();
+            const notifications = loadNotifications();
+            const topicsByCourse = loadTopics();
+            const api = wisdomApi();
+
+            const now = new Date();
+            const todayKey = localDayKey(now.getTime());
+            const courseNames = new Map();
+
+            courses.forEach(course => {
+                courseNames.set(course.id, course.name);
+            });
+
+            function recordName(record) {
+                const name = record ? courseNames.get(record.courseId) : "";
+
+                if (name) {
+                    return name;
+                }
+
+                const label = record && typeof record.label === "string" ? record.label.trim() : "";
+
+                return label || "Unknown course";
+            }
+
+            function topicsFor(courseId) {
+                return Array.isArray(topicsByCourse[courseId]) ? topicsByCourse[courseId] : [];
+            }
+
+            /* Tasks: overdue first, then due today. sortTasks already orders by
+               due date, then by priority, then by age. */
+            const openTaskList = sortTasks(tasks.filter(task => task.status !== "Done"));
+            const overdueTasks = openTaskList.filter(task => {
+                const days = taskDueDays(task);
+
+                return days !== null && days < 0;
+            });
+            const dueTodayTasks = openTaskList.filter(task => taskDueDays(task) === 0);
+            const doneTaskCount = tasks.filter(task =>
+                task.status === "Done" &&
+                task.completedAt > 0 &&
+                localDayKey(task.completedAt) === todayKey
+            ).length;
+
+            /* Study sessions planned for today. */
+            const sessionsToday = sessions.filter(sessionIsToday);
+            const plannedSessions = sessionsToday
+                .filter(session => session.status === "Planned")
+                .sort((a, b) => sessionTimestamp(a) - sessionTimestamp(b));
+            const finishedSessionCount = sessionsToday.filter(session =>
+                session.status === "Completed" || session.status === "Skipped"
+            ).length;
+
+            /* Today's timetable classes, and the next one still to start. */
+            const dayName = TIMETABLE_DAYS[(now.getDay() + 6) % 7];
+            const classesToday = timetable
+                .filter(entry => entry.day === dayName)
+                .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+
+            function minutesFromTime(value) {
+                const [hours, minutes] = String(value || "").split(":").map(Number);
+
+                if (!isFinite(hours) || !isFinite(minutes)) {
+                    return null;
+                }
+
+                return hours * 60 + minutes;
+            }
+
+            const minutesNow = now.getHours() * 60 + now.getMinutes();
+            const nextClass = classesToday.find(entry => {
+                const start = minutesFromTime(entry.startTime);
+
+                return start !== null && start >= minutesNow;
+            }) || null;
+
+            const nextSession = plannedSessions.find(session =>
+                sessionTimestamp(session) >= now.getTime()
+            ) || null;
+
+            /* The next class or session, whichever starts first. */
+            let nextCommitment = null;
+
+            if (nextClass) {
+                nextCommitment = { kind: "class", at: minutesFromTime(nextClass.startTime), entry: nextClass };
+            }
+
+            if (nextSession) {
+                const start = new Date(sessionTimestamp(nextSession));
+                const at = start.getHours() * 60 + start.getMinutes();
+
+                if (!nextCommitment || at < nextCommitment.at) {
+                    nextCommitment = { kind: "session", at: at, session: nextSession };
+                }
+            }
+
+            const nextAssessment = sortAssessments(assessments.filter(assessmentIsUpcoming))[0] || null;
+            const assessmentDays = nextAssessment
+                ? calendarDaysUntil(assessmentTimestamp(nextAssessment))
+                : null;
+
+            let revisionCount = 0;
+
+            courses.forEach(course => {
+                revisionCount += topicsFor(course.id).filter(topic =>
+                    topic && topic.status === "Needs Revision"
+                ).length;
+            });
+
+            const unreadCount = notifications.filter(item => !item.dismissed && !item.read && item.type !== "motivation").length;
+
+            /* --- Rows --- */
+
+            function taskRow(task) {
+                const days = taskDueDays(task);
+                let dueClass = "undated";
+
+                if (days !== null && days < 0) {
+                    dueClass = "overdue";
+                } else if (days === 0) {
+                    dueClass = "today";
+                }
+
+                const row = todayButton("task-card clickable", "", () => openTask(task.id), "Open task: " + task.title);
+                const main = todayElement("span", "task-main");
+                const side = todayElement("span", "task-side");
+
+                main.appendChild(todayElement("span", "task-title", task.title));
+                side.appendChild(todayElement("span", "task-due " + dueClass, formatTaskDue(task)));
+                side.appendChild(todayElement("span", "task-priority " + String(task.priority || "").toLowerCase(), String(task.priority || "")));
+
+                row.appendChild(main);
+                row.appendChild(side);
+
+                return row;
+            }
+
+            function classRow(entry) {
+                const course = courses.find(item => item.id === entry.courseId);
+                const details = recordName(entry) + (course && course.code ? " · " + course.code : "");
+                const row = todayButton(
+                    "timetable-entry clickable",
+                    "",
+                    () => openTimetableEntry(entry.id),
+                    "Open class: " + recordName(entry)
+                );
+
+                row.appendChild(todayElement("span", "timetable-time", (entry.startTime || "") + " – " + (entry.endTime || "")));
+                row.appendChild(todayElement("span", "timetable-course", details));
+
+                if (entry.room) {
+                    row.appendChild(todayElement("span", "timetable-meta", "📍 " + entry.room));
+                }
+
+                return row;
+            }
+
+            function sessionRow(session) {
+                const topic = session.topicId
+                    ? topicsFor(session.courseId).find(item => item.id === session.topicId)
+                    : null;
+                const row = todayButton("session-card clickable", "", () => openSession(session.id), "Open session: " + recordName(session));
+                const main = todayElement("span", "session-main");
+                const side = todayElement("span", "session-side");
+
+                main.appendChild(todayElement("span", "session-course", recordName(session)));
+                main.appendChild(todayElement("span", "session-topic", topic ? topic.name : "No topic selected"));
+                side.appendChild(todayElement("span", "session-status " + sessionStatusClass(session.status), session.status));
+                side.appendChild(todayElement("span", "session-when", formatSessionDate(session) + " · " + formatSessionTimeRange(session)));
+                side.appendChild(todayElement("span", "session-duration", formatDuration(sessionDurationMinutes(session))));
+
+                row.appendChild(main);
+                row.appendChild(side);
+
+                return row;
+            }
+
+            /* --- Page --- */
+
+            const page = todayElement("div", "study-page");
+
+            page.appendChild(todayButton("back-button", "← Back", () => openStudy(), "Back to Your Study"));
+
+            const dateLabel = now.toLocaleDateString("en-GB", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric"
+            });
+            const urgentCount = overdueTasks.length + dueTodayTasks.length;
+            const intro = urgentCount
+                ? "Here is what needs you first."
+                : "Your day is clear. Take it at your pace.";
+            const heading = todayElement("div", "study-heading");
+
+            heading.appendChild(todayElement("h1", "", "📌 Today"));
+            heading.appendChild(todayElement("p", "", dateLabel + " · " + timeGreeting() + ". " + intro));
+            page.appendChild(heading);
+
+            /* Your priorities: three items at most. */
+            const priorityParts = [];
+
+            if (overdueTasks.length) {
+                priorityParts.push(countLabel(overdueTasks.length, "task overdue", "tasks overdue"));
+            }
+
+            if (dueTodayTasks.length) {
+                priorityParts.push(countLabel(dueTodayTasks.length, "task due today", "tasks due today"));
+            }
+
+            const priorityCard = todayCard("Your priorities", priorityParts.join(" · ") || "Nothing needs you right now.");
+            let priorityCount = 0;
+
+            const addPriority = node => {
+                if (priorityCount < 3) {
+                    priorityCard.appendChild(node);
+                    priorityCount += 1;
+                }
+            };
+
+            overdueTasks.forEach(task => addPriority(taskRow(task)));
+            dueTodayTasks.forEach(task => addPriority(taskRow(task)));
+
+            if (priorityCount < 3 && nextCommitment && nextCommitment.kind === "class") {
+                priorityCard.appendChild(todayElement("p", "today-sub", "Next class"));
+                addPriority(classRow(nextCommitment.entry));
+            } else if (priorityCount < 3 && nextCommitment && nextCommitment.kind === "session") {
+                priorityCard.appendChild(todayElement("p", "today-sub", "Next study session"));
+                addPriority(sessionRow(nextCommitment.session));
+            }
+
+            if (!priorityCount) {
+                priorityCard.appendChild(todayEmpty("Nothing is overdue or due today, and no class or session is left to attend."));
+            }
+
+            priorityCard.appendChild(todayLink("All tasks", openTasks, "Open all tasks"));
+            page.appendChild(priorityCard);
+
+            /* Coming up: today's classes and the nearest assessment. */
+            const comingCard = todayCard(
+                "Coming up",
+                classesToday.length
+                    ? dayName + " · " + countLabel(classesToday.length, "class", "classes")
+                    : "No classes in your timetable for " + dayName + "."
             );
-            const doneMinutes = today.done
-                .filter(item => item.status === "Completed")
-                .reduce((sum, item) => sum + sessionDurationMinutes(item), 0);
 
-            const focusList = today.planned.length
-                ? `<div class="session-list">${today.planned.map(sessionCardHTML).join("")}</div>`
-                : '<p class="today-empty">No study sessions are planned for today.</p>';
+            classesToday.forEach(entry => comingCard.appendChild(classRow(entry)));
 
-            const doneList = today.done.length
-                ? `<div class="session-list">${today.done.map(sessionCardHTML).join("")}</div>`
-                : '<p class="today-empty">Nothing completed or skipped yet today.</p>';
+            if (classesToday.length) {
+                comingCard.appendChild(todayLink("Open timetable", openTimetable, "Open the timetable"));
+            }
 
-            const nextBlock = nextAssessment
-                ? `
-                    <div class="today-assessment">
-                        <span class="assessment-name">${escapeHTML(nextAssessment.name)}</span>
-                        <span class="assessment-meta">${escapeHTML(plannerCourseName(nextAssessment.courseId))}</span>
-                        <div class="today-assessment-when">
-                            <span class="type-badge">${escapeHTML(nextAssessment.type)}</span>
-                            <span class="assessment-when">${escapeHTML(formatAssessmentDate(nextAssessment))} · ${escapeHTML(formatAssessmentTime(nextAssessment))}</span>
-                            ${countdownPillHTML(countdownFor(nextAssessment))}
-                        </div>
-                    </div>
-                `
-                : '<p class="today-empty">No upcoming assessments.</p>';
+            if (nextAssessment) {
+                const countdown = countdownFor(nextAssessment);
 
-            const revisionList = revision.length
-                ? `
-                    <ul class="attention-list">
-                        ${revision.map(item => `<li>${escapeHTML(item.course.name)} — ${escapeHTML(item.topic.name)}</li>`).join("")}
-                    </ul>
-                `
-                : '<p class="today-empty">No topics are marked Needs Revision.</p>';
+                comingCard.appendChild(todayElement("p", "today-sub", "Next assessment"));
 
-            const todaySub = [
-                today.planned.length + " planned",
-                formatDuration(plannedMinutes) + " to study",
-                today.done.length ? today.done.length + " done" : null,
-                doneMinutes ? formatDuration(doneMinutes) + " completed" : null
-            ].filter(Boolean).join(" · ");
+                if (assessmentDays !== null && assessmentDays <= PROGRESS_SOON_DAYS) {
+                    const assessment = todayButton(
+                        "assessment-card clickable",
+                        "",
+                        () => openAssessment(nextAssessment.id),
+                        "Open assessment: " + nextAssessment.name
+                    );
+                    const main = todayElement("span", "assessment-main");
+                    const side = todayElement("span", "assessment-side");
+                    const when = nextAssessment.time
+                        ? formatAssessmentDate(nextAssessment) + " · " + formatAssessmentTime(nextAssessment)
+                        : formatAssessmentDate(nextAssessment);
 
-            document.body.innerHTML = `
-                <div class="study-page">
-                    <button class="back-button" onclick="openStudy()">← Back</button>
+                    main.appendChild(todayElement("span", "assessment-name", nextAssessment.name));
+                    main.appendChild(todayElement("span", "assessment-meta", recordName(nextAssessment)));
+                    side.appendChild(todayElement("span", "type-badge", nextAssessment.type));
+                    side.appendChild(todayElement("span", "assessment-when", when));
+                    side.appendChild(todayElement(
+                        "span",
+                        "countdown-pill " + (countdown.overdue ? "overdue" : ""),
+                        countdown.label + (countdown.detail ? " · " + countdown.detail : "")
+                    ));
 
-                    <div class="study-heading">
-                        <h1>📌 Today</h1>
-                        <p>${escapeHTML(timeGreeting())} — here's where your study stands today.</p>
-                    </div>
+                    assessment.appendChild(main);
+                    assessment.appendChild(side);
+                    comingCard.appendChild(assessment);
+                } else {
+                    /* Further away than a week: one quiet line, not a card. */
+                    comingCard.appendChild(todayLink(
+                        nextAssessment.name + " · " + formatAssessmentDate(nextAssessment) + " · " + countdown.label,
+                        () => openAssessment(nextAssessment.id),
+                        "Open assessment: " + nextAssessment.name
+                    ));
+                }
+            } else {
+                comingCard.appendChild(todayEmpty("No upcoming assessments."));
+                comingCard.appendChild(todayLink("Open upcoming assessments", openAssessments, "Open upcoming assessments"));
+            }
 
-                    <div class="today-card focus">
-                        <h2 class="today-title">Focus today</h2>
-                        <p class="today-sub">${escapeHTML(todaySub)}</p>
-                        ${focusList}
-                    </div>
+            page.appendChild(comingCard);
 
-                    <div class="today-card">
-                        <h2 class="today-title">Next assessment</h2>
-                        ${nextBlock}
-                    </div>
+            /* Your day: tasks due today and today's study sessions. */
+            const dayParts = [];
 
-                    <div class="today-card">
-                        <h2 class="today-title">Done today</h2>
-                        <p class="today-sub">${today.done.length ? escapeHTML(formatDuration(doneMinutes) + " completed") : "Completed and skipped sessions"}</p>
-                        ${doneList}
-                    </div>
+            if (dueTodayTasks.length) {
+                dayParts.push(countLabel(dueTodayTasks.length, "task due today", "tasks due today"));
+            }
 
-                    <div class="today-card">
-                        <h2 class="today-title">Needs revision</h2>
-                        <p class="today-sub">${revision.length} topic${revision.length === 1 ? "" : "s"} marked Needs Revision</p>
-                        ${revisionList}
-                    </div>
+            if (plannedSessions.length) {
+                dayParts.push(countLabel(plannedSessions.length, "session planned", "sessions planned"));
+            }
 
-                    <div class="today-card">
-                        <h2 class="today-title">Overall progress</h2>
-                        ${todayProgressHTML(stats)}
-                    </div>
-                </div>
-            `;
+            const dayCard = todayCard("Your day", dayParts.join(" · ") || "Nothing is scheduled for today.");
+
+            if (dueTodayTasks.length) {
+                const hiddenTasks = dueTodayTasks.length - 5;
+
+                dayCard.appendChild(todayElement("p", "today-sub", "Tasks due today"));
+                dueTodayTasks.slice(0, 5).forEach(task => dayCard.appendChild(taskRow(task)));
+
+                if (hiddenTasks > 0) {
+                    dayCard.appendChild(todayElement("p", "today-sub", "and " + hiddenTasks + " more due today"));
+                }
+
+                dayCard.appendChild(todayLink("View all tasks", openTasks, "Open all tasks"));
+            } else {
+                dayCard.appendChild(todayEmpty("No tasks are due today."));
+            }
+
+            if (plannedSessions.length) {
+                dayCard.appendChild(todayElement("p", "today-sub", "Study sessions"));
+                plannedSessions.forEach(session => dayCard.appendChild(sessionRow(session)));
+            } else {
+                dayCard.appendChild(todayEmpty("No study sessions are planned for today."));
+            }
+
+            const doneParts = [];
+
+            if (doneTaskCount) {
+                doneParts.push(countLabel(doneTaskCount, "task done today", "tasks done today"));
+            }
+
+            if (finishedSessionCount) {
+                doneParts.push(countLabel(finishedSessionCount, "session finished", "sessions finished"));
+            }
+
+            if (doneParts.length) {
+                dayCard.appendChild(todayElement("p", "today-sub", doneParts.join(" · ")));
+            }
+
+            page.appendChild(dayCard);
+
+            /* A little wisdom: one reflection, its author and a way in. */
+            const daily = api ? api.dailyEntry(now) : null;
+
+            if (daily) {
+                const wisdomCard = todayCard("A little wisdom");
+                const attribution = todayElement("p", "wisdom-attribution");
+
+                wisdomCard.appendChild(todayElement("blockquote", "wisdom-reflection wisdom-reflection-small", daily.text));
+                attribution.appendChild(todayElement("span", "wisdom-author", "— " + daily.author));
+                wisdomCard.appendChild(attribution);
+                wisdomCard.appendChild(todayLink("Read more in Wisdom", openWisdom, "Open Wisdom"));
+                page.appendChild(wisdomCard);
+            }
+
+            /* Footer: what else needs a look, as counts and links. */
+            const footerCard = todayCard("Also in Study");
+            const footerLinks = todayElement("div", "today-links");
+
+            footerLinks.appendChild(todayLink(
+                unreadCount
+                    ? countLabel(unreadCount, "unread reminder", "unread reminders")
+                    : "No unread reminders",
+                openNotifications,
+                "Open reminders"
+            ));
+            footerLinks.appendChild(todayLink(
+                revisionCount
+                    ? countLabel(revisionCount, "topic needs revision", "topics need revision")
+                    : "No topics need revision",
+                openRevision,
+                "Open topics and revision"
+            ));
+            footerCard.appendChild(footerLinks);
+            page.appendChild(footerCard);
+
+            document.body.replaceChildren(page);
         }
 
 
@@ -3693,6 +4058,891 @@
         }
 
 
+        /* ===== Tasks =====
+
+           A task belongs to the student, not to a course: all tasks live in one
+           list and their reminders are generated even when no course exists.
+           Every view here is built with createElement and textContent, so a
+           title, a description or an id that arrived from a backup file is
+           always text - never markup and never an inline handler.
+
+           A save is written only after every check has passed. If the device
+           refuses the write, the stored list is left as it was and the form is
+           rendered again with what the student typed. */
+        const TASKS_KEY = "skolar.tasks";
+
+        const TASK_STATUSES = ["To do", "In progress", "Done"];
+        const TASK_PRIORITIES = ["Low", "Medium", "High"];
+        const TASK_TITLE_MAX = 120;
+        const TASK_DESCRIPTION_MAX = 2000;
+        const TASK_REMINDER_WINDOW_DAYS = 7;
+
+        const TASK_SAVE_FAILED = "Your task could not be saved. Free some space on this device and try again.";
+        const TASK_UPDATE_FAILED = "Your task could not be updated. Free some space on this device and try again.";
+        const TASK_DELETE_FAILED = "Your task could not be deleted. Free some space on this device and try again.";
+
+        const TASK_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+        /* A message that belongs to the screen, not to one task. It is shown
+           once, above the list or the task it protects. */
+        let taskPageError = "";
+
+        function taskElement(tag, className, text) {
+            const node = document.createElement(tag);
+
+            if (className) {
+                node.className = className;
+            }
+
+            if (typeof text === "string") {
+                node.textContent = text;
+            }
+
+            return node;
+        }
+
+        function taskButton(label, ariaLabel, onClick, className) {
+            const button = document.createElement("button");
+
+            button.className = className || "add-course-button";
+            button.textContent = label;
+            button.setAttribute("type", "button");
+
+            if (ariaLabel) {
+                button.setAttribute("aria-label", ariaLabel);
+            }
+
+            button.addEventListener("click", onClick);
+
+            return button;
+        }
+
+        function taskErrorBox(message) {
+            const box = taskElement("p", "form-error visible", message);
+
+            box.setAttribute("role", "alert");
+
+            return box;
+        }
+
+        /* Only a real calendar date in YYYY-MM-DD form is a due date. The
+           round-trip catches days that do not exist, such as 31 February. */
+        function isValidTaskDate(value) {
+            if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                return false;
+            }
+
+            const parts = value.split("-").map(Number);
+            const date = new Date(parts[0], parts[1] - 1, parts[2]);
+
+            return date.getFullYear() === parts[0] &&
+                date.getMonth() === parts[1] - 1 &&
+                date.getDate() === parts[2];
+        }
+
+        function taskDateLabel(value) {
+            if (!isValidTaskDate(value)) {
+                return value ? String(value) : "";
+            }
+
+            const parts = value.split("-").map(Number);
+
+            return parts[2] + " " + TASK_MONTHS[parts[1] - 1] + " " + parts[0];
+        }
+
+        /* Days between today and the due date, counted in local calendar days.
+           Null means the task has no usable due date. */
+        function taskDueDays(task) {
+            if (!task || !isValidTaskDate(task.dueDate)) {
+                return null;
+            }
+
+            const parts = task.dueDate.split("-").map(Number);
+            const due = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+
+            return Math.round((due - startOfToday()) / 86400000);
+        }
+
+        function formatTaskDue(task) {
+            const days = taskDueDays(task);
+
+            if (days === null) {
+                return "No due date";
+            }
+
+            if (days < -1) {
+                return "Overdue by " + Math.abs(days) + " days";
+            }
+
+            if (days === -1) {
+                return "Overdue by 1 day";
+            }
+
+            if (days === 0) {
+                return "Due today";
+            }
+
+            if (days === 1) {
+                return "Due tomorrow";
+            }
+
+            return "Due in " + days + " days";
+        }
+
+        function taskStatusClass(status) {
+            if (status === "Done") {
+                return "done";
+            }
+
+            return status === "In progress" ? "in-progress" : "todo";
+        }
+
+        /* Every problem the student has to fix, in the order the fields appear. */
+        function taskProblems(draft) {
+            const problems = [];
+            const title = typeof draft.title === "string" ? draft.title.trim() : "";
+            const description = typeof draft.description === "string" ? draft.description : "";
+
+            if (!title) {
+                problems.push("Please enter a task title.");
+            } else if (title.length > TASK_TITLE_MAX) {
+                problems.push("Please keep the title to " + TASK_TITLE_MAX + " characters or fewer.");
+            }
+
+            if (description.length > TASK_DESCRIPTION_MAX) {
+                problems.push("Please keep the description to " + TASK_DESCRIPTION_MAX + " characters or fewer.");
+            }
+
+            if (draft.dueDate && !isValidTaskDate(draft.dueDate)) {
+                problems.push("Please choose a real due date, or leave it empty.");
+            }
+
+            if (!TASK_PRIORITIES.includes(draft.priority)) {
+                problems.push("Please choose a priority of Low, Medium or High.");
+            }
+
+            if (!TASK_STATUSES.includes(draft.status)) {
+                problems.push("Please choose a status of To do, In progress or Done.");
+            }
+
+            return problems;
+        }
+
+        /* Restored, edited or hand-written storage can hold anything. A record
+           keeps its identity when it has a usable one; otherwise it is given a
+           recovered id from its position, so the same list always repairs to
+           the same ids. Records with neither an id nor a title are dropped. */
+        function repairTaskRecords(records) {
+            const repaired = [];
+            const used = new Set();
+
+            records.forEach((record, index) => {
+                if (!record || typeof record !== "object" || Array.isArray(record)) {
+                    return;
+                }
+
+                const title = typeof record.title === "string" ? record.title.trim() : "";
+                let id = "";
+
+                if (typeof record.id === "string") {
+                    id = record.id.trim();
+                } else if (typeof record.id === "number" && isFinite(record.id)) {
+                    id = String(record.id);
+                }
+
+                if (!title && !id) {
+                    return;
+                }
+
+                if (!id || used.has(id)) {
+                    let candidate = "task-recovered-" + (index + 1);
+                    let attempt = 1;
+
+                    while (used.has(candidate)) {
+                        attempt += 1;
+                        candidate = "task-recovered-" + (index + 1) + "-" + attempt;
+                    }
+
+                    id = candidate;
+                }
+
+                used.add(id);
+
+                const status = TASK_STATUSES.includes(record.status) ? record.status : "To do";
+                const createdAt = typeof record.createdAt === "number" && isFinite(record.createdAt) ? record.createdAt : 0;
+                const updatedAt = typeof record.updatedAt === "number" && isFinite(record.updatedAt) ? record.updatedAt : createdAt;
+                let completedAt = 0;
+
+                if (status === "Done") {
+                    completedAt = typeof record.completedAt === "number" && record.completedAt > 0 ? record.completedAt : updatedAt;
+                }
+
+                repaired.push({
+                    id: id,
+                    title: title || "Untitled task",
+                    description: typeof record.description === "string" ? record.description.trim() : "",
+                    dueDate: isValidTaskDate(record.dueDate) ? record.dueDate : "",
+                    priority: TASK_PRIORITIES.includes(record.priority) ? record.priority : "Medium",
+                    status: status,
+                    createdAt: createdAt,
+                    updatedAt: updatedAt,
+                    completedAt: completedAt
+                });
+            });
+
+            return repaired;
+        }
+
+        function loadTasks() {
+            let parsed;
+
+            try {
+                const raw = localStorage.getItem(TASKS_KEY);
+
+                if (!raw) {
+                    return [];
+                }
+
+                parsed = JSON.parse(raw);
+            } catch (error) {
+                console.error(error);
+
+                return [];
+            }
+
+            if (!Array.isArray(parsed)) {
+                return [];
+            }
+
+            const repaired = repairTaskRecords(parsed);
+
+            /* The repaired list is written back only when it differs, so reading
+               a healthy list never writes and a read is safe to repeat. */
+            if (JSON.stringify(parsed) !== JSON.stringify(repaired)) {
+                try {
+                    localStorage.setItem(TASKS_KEY, JSON.stringify(repaired));
+                } catch (error) {
+                    console.error(error);
+                }
+            }
+
+            return repaired;
+        }
+
+        /* True when the list reached the device. A refused write changes
+           nothing, so the caller can keep the old list and tell the student. */
+        function storeTasks(tasks) {
+            try {
+                localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+
+                return true;
+            } catch (error) {
+                console.error(error);
+
+                return false;
+            }
+        }
+
+        function saveTasks(tasks) {
+            return storeTasks(tasks);
+        }
+
+        /* Nearest deadline first; undated tasks last; then the priority that
+           needs attention soonest; then the oldest task. */
+        function sortTasks(tasks) {
+            const rank = { High: 0, Medium: 1, Low: 2 };
+
+            return [...tasks].sort((a, b) => {
+                const aDays = taskDueDays(a);
+                const bDays = taskDueDays(b);
+                const aKey = aDays === null ? Number.MAX_SAFE_INTEGER : aDays;
+                const bKey = bDays === null ? Number.MAX_SAFE_INTEGER : bDays;
+
+                if (aKey !== bKey) {
+                    return aKey - bKey;
+                }
+
+                const aRank = rank[a.priority] === undefined ? 1 : rank[a.priority];
+                const bRank = rank[b.priority] === undefined ? 1 : rank[b.priority];
+
+                if (aRank !== bRank) {
+                    return aRank - bRank;
+                }
+
+                if (a.createdAt !== b.createdAt) {
+                    return a.createdAt - b.createdAt;
+                }
+
+                return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+            });
+        }
+
+        function taskCard(task) {
+            const card = taskElement("button", "task-card clickable");
+            const days = taskDueDays(task);
+
+            card.setAttribute("type", "button");
+            card.setAttribute("aria-label", "Open task: " + task.title);
+
+            const main = taskElement("div", "task-main");
+
+            main.appendChild(taskElement("span", "task-title", task.title));
+
+            if (task.description) {
+                main.appendChild(taskElement("span", "task-preview", task.description));
+            }
+
+            card.appendChild(main);
+
+            const side = taskElement("div", "task-side");
+            let dueClass = "undated";
+
+            if (task.status === "Done") {
+                dueClass = "done";
+            } else if (days !== null && days < 0) {
+                dueClass = "overdue";
+            } else if (days === 0) {
+                dueClass = "today";
+            }
+
+            side.appendChild(taskElement("span", "task-due " + dueClass, formatTaskDue(task)));
+            side.appendChild(taskElement("span", "task-priority " + task.priority.toLowerCase(), task.priority));
+            side.appendChild(taskElement("span", "task-status " + taskStatusClass(task.status), task.status));
+            card.appendChild(side);
+
+            card.addEventListener("click", () => openTask(task.id));
+
+            return card;
+        }
+
+        function openTasks() {
+            const tasks = loadTasks();
+            const pageError = taskPageError;
+            const open = tasks.filter(task => task.status !== "Done");
+            const dueToday = open.filter(task => taskDueDays(task) === 0).length;
+            const overdue = open.filter(task => {
+                const days = taskDueDays(task);
+
+                return days !== null && days < 0;
+            }).length;
+
+            taskPageError = "";
+
+            const page = taskElement("div", "study-page");
+
+            page.appendChild(taskButton("← Back", "Back to Your Study", () => openStudy(), "back-button"));
+
+            if (pageError) {
+                page.appendChild(taskErrorBox(pageError));
+            }
+
+            const heading = taskElement("div", "study-heading");
+
+            heading.appendChild(taskElement("h1", "", "✅ Tasks"));
+            heading.appendChild(taskElement("p", "", "Assignments and study to-dos, in the order they need you."));
+            page.appendChild(heading);
+
+            const summary = taskElement("div", "summary-row");
+
+            [
+                ["Open tasks", open.length],
+                ["Due today", dueToday],
+                ["Overdue", overdue]
+            ].forEach(entry => {
+                const tile = taskElement("div", "summary-tile");
+
+                tile.appendChild(taskElement("span", "summary-value", String(entry[1])));
+                tile.appendChild(taskElement("span", "summary-label", entry[0]));
+                summary.appendChild(tile);
+            });
+
+            page.appendChild(summary);
+
+            if (!tasks.length) {
+                const empty = taskElement("div", "task-card empty-state");
+
+                empty.appendChild(taskElement("h2", "", "No tasks yet"));
+                empty.appendChild(
+                    taskElement("p", "", "Add your first task to keep track of an assignment or a study to-do.")
+                );
+                empty.appendChild(
+                    taskButton("＋ Add your first task", "Add your first task", () => openTaskForm(""), "add-course-button")
+                );
+                page.appendChild(empty);
+
+                document.body.replaceChildren(page);
+
+                return;
+            }
+
+            page.appendChild(taskButton("＋ Add task", "Add a task", () => openTaskForm(""), "add-course-button"));
+
+            const groups = [
+                { title: "Overdue", tasks: [] },
+                { title: "Today", tasks: [] },
+                { title: "Next 7 days", tasks: [] },
+                { title: "Later", tasks: [] },
+                { title: "No due date", tasks: [] },
+                { title: "Done", tasks: [] }
+            ];
+
+            sortTasks(tasks).forEach(task => {
+                if (task.status === "Done") {
+                    groups[5].tasks.push(task);
+                    return;
+                }
+
+                const days = taskDueDays(task);
+
+                if (days === null) {
+                    groups[4].tasks.push(task);
+                } else if (days < 0) {
+                    groups[0].tasks.push(task);
+                } else if (days === 0) {
+                    groups[1].tasks.push(task);
+                } else if (days <= TASK_REMINDER_WINDOW_DAYS) {
+                    groups[2].tasks.push(task);
+                } else {
+                    groups[3].tasks.push(task);
+                }
+            });
+
+            groups.forEach(group => {
+                if (!group.tasks.length) {
+                    return;
+                }
+
+                page.appendChild(taskElement("h2", "list-heading", group.title));
+
+                const list = taskElement("div", "task-list");
+
+                group.tasks.forEach(task => list.appendChild(taskCard(task)));
+                page.appendChild(list);
+            });
+
+            document.body.replaceChildren(page);
+        }
+
+        function taskDetailRow(label, value, extraClass) {
+            const row = taskElement("div", extraClass ? "detail-row " + extraClass : "detail-row");
+
+            row.appendChild(taskElement("span", "detail-label", label));
+            row.appendChild(taskElement("span", "detail-value", value));
+
+            return row;
+        }
+
+        function openTask(taskId) {
+            const task = loadTasks().find(item => item.id === taskId);
+
+            if (!task) {
+                openTasks();
+
+                return;
+            }
+
+            const pageError = taskPageError;
+
+            taskPageError = "";
+
+            const page = taskElement("div", "study-page");
+
+            page.appendChild(taskButton("← Back", "Back to your tasks", () => openTasks(), "back-button"));
+
+            if (pageError) {
+                page.appendChild(taskErrorBox(pageError));
+            }
+
+            const heading = taskElement("div", "study-heading");
+
+            heading.appendChild(taskElement("h1", "", "✅ " + task.title));
+            heading.appendChild(
+                taskElement("p", "", task.status === "Done" ? "This task is finished." : "One thing at a time.")
+            );
+            page.appendChild(heading);
+
+            const card = taskElement("div", "detail-card");
+
+            card.appendChild(
+                taskDetailRow(
+                    "Due date",
+                    task.dueDate ? taskDateLabel(task.dueDate) + " (" + formatTaskDue(task) + ")" : "No due date"
+                )
+            );
+            card.appendChild(taskDetailRow("Priority", task.priority));
+            card.appendChild(taskDetailRow("Status", task.status));
+            card.appendChild(
+                taskDetailRow("Description", task.description || "No description added.", "notes")
+            );
+            page.appendChild(card);
+
+            const actions = taskElement("div", "detail-actions");
+
+            actions.appendChild(taskButton("Edit", "Edit this task", () => openTaskForm(task.id), "add-course-button"));
+
+            if (task.status === "Done") {
+                actions.appendChild(
+                    taskButton("Reopen", "Reopen this task", () => setTaskStatus(task.id, "To do"), "add-course-button")
+                );
+            } else {
+                if (task.status === "To do") {
+                    actions.appendChild(
+                        taskButton(
+                            "Start",
+                            "Start this task",
+                            () => setTaskStatus(task.id, "In progress"),
+                            "add-course-button"
+                        )
+                    );
+                }
+
+                actions.appendChild(
+                    taskButton("Mark done", "Mark this task done", () => setTaskStatus(task.id, "Done"), "add-course-button")
+                );
+            }
+
+            actions.appendChild(taskButton("Delete", "Delete this task", () => deleteTask(task.id), "delete-button"));
+            page.appendChild(actions);
+
+            document.body.replaceChildren(page);
+        }
+
+        /* One form serves adding and editing. The draft is passed back in when a
+           save is refused, so nothing the student typed is lost. */
+        function openTaskForm(taskId, draft, errorMessage) {
+            /* A task that has gone missing still opens an empty form, so the
+               student is never dropped on a screen with no way forward. The
+               save then falls back to the list instead of writing. */
+            const existing = taskId ? loadTasks().find(item => item.id === taskId) : null;
+            const source = draft && typeof draft === "object" ? draft : null;
+            const values = {
+                title: source && source.title !== undefined ? source.title : existing ? existing.title : "",
+                description: source && source.description !== undefined
+                    ? source.description
+                    : existing ? existing.description : "",
+                dueDate: source && source.dueDate !== undefined ? source.dueDate : existing ? existing.dueDate : "",
+                priority: source && TASK_PRIORITIES.includes(source.priority)
+                    ? source.priority
+                    : existing ? existing.priority : "Medium",
+                status: source && TASK_STATUSES.includes(source.status)
+                    ? source.status
+                    : existing ? existing.status : "To do"
+            };
+
+            const back = () => (taskId ? openTask(taskId) : openTasks());
+            const page = taskElement("div", "study-page");
+
+            page.appendChild(taskButton("← Back", "Go back without saving", back, "back-button"));
+
+            const heading = taskElement("div", "study-heading");
+
+            heading.appendChild(taskElement("h1", "", taskId ? "✏️ Edit Task" : "➕ Add Task"));
+            heading.appendChild(
+                taskElement("p", "", taskId ? "Update the task below." : "Only a title is required.")
+            );
+            page.appendChild(heading);
+
+            const form = taskElement("div", "assessment-form");
+
+            const titleField = taskElement("label", "form-field");
+            const titleInput = taskElement("input", "");
+
+            titleField.appendChild(taskElement("span", "form-label", "Task title"));
+            titleInput.setAttribute("type", "text");
+            titleInput.setAttribute("id", "task-title");
+            titleInput.setAttribute("placeholder", "e.g. Finish the chemistry past paper");
+            titleInput.setAttribute("maxlength", String(TASK_TITLE_MAX));
+            titleInput.value = values.title;
+            titleField.appendChild(titleInput);
+            form.appendChild(titleField);
+
+            const descriptionField = taskElement("label", "form-field");
+            const descriptionInput = taskElement("textarea", "");
+
+            descriptionField.appendChild(taskElement("span", "form-label", "Description (optional)"));
+            descriptionInput.setAttribute("id", "task-description");
+            descriptionInput.setAttribute("rows", "4");
+            descriptionInput.setAttribute("maxlength", String(TASK_DESCRIPTION_MAX));
+            descriptionInput.setAttribute("placeholder", "What needs doing?");
+            descriptionInput.value = values.description;
+            descriptionField.appendChild(descriptionInput);
+            form.appendChild(descriptionField);
+
+            const row = taskElement("div", "form-row");
+
+            const dueField = taskElement("label", "form-field");
+            const dueInput = taskElement("input", "");
+
+            dueField.appendChild(taskElement("span", "form-label", "Due date (optional)"));
+            dueInput.setAttribute("type", "date");
+            dueInput.setAttribute("id", "task-due");
+            dueInput.value = values.dueDate;
+            dueField.appendChild(dueInput);
+
+            const priorityField = taskElement("label", "form-field");
+            const prioritySelect = taskElement("select", "");
+
+            priorityField.appendChild(taskElement("span", "form-label", "Priority"));
+            prioritySelect.setAttribute("id", "task-priority");
+
+            TASK_PRIORITIES.forEach(priority => {
+                const option = taskElement("option", "", priority);
+
+                option.setAttribute("value", priority);
+                prioritySelect.appendChild(option);
+            });
+
+            prioritySelect.value = values.priority;
+            priorityField.appendChild(prioritySelect);
+
+            row.appendChild(dueField);
+            row.appendChild(priorityField);
+            form.appendChild(row);
+
+            const statusField = taskElement("label", "form-field");
+            const statusSelect = taskElement("select", "");
+
+            statusField.appendChild(taskElement("span", "form-label", "Status"));
+            statusSelect.setAttribute("id", "task-status");
+
+            TASK_STATUSES.forEach(status => {
+                const option = taskElement("option", "", status);
+
+                option.setAttribute("value", status);
+                statusSelect.appendChild(option);
+            });
+
+            statusSelect.value = values.status;
+            statusField.appendChild(statusSelect);
+            form.appendChild(statusField);
+
+            const error = taskElement("p", "form-error" + (errorMessage ? " visible" : ""), errorMessage || "");
+
+            error.setAttribute("id", "task-error");
+            error.setAttribute("role", "alert");
+            form.appendChild(error);
+
+            const actions = taskElement("div", "form-actions");
+
+            actions.appendChild(
+                taskButton(
+                    taskId ? "Save Changes" : "Add Task",
+                    taskId ? "Save changes to this task" : "Add this task",
+                    () => saveTask(taskId),
+                    "add-course-button"
+                )
+            );
+            actions.appendChild(taskButton("Cancel", "Go back without saving", back, "back-button inline"));
+            form.appendChild(actions);
+
+            page.appendChild(form);
+
+            document.body.replaceChildren(page);
+        }
+
+        function saveTask(taskId) {
+            const titleInput = document.getElementById("task-title");
+            const descriptionInput = document.getElementById("task-description");
+            const dueInput = document.getElementById("task-due");
+            const prioritySelect = document.getElementById("task-priority");
+            const statusSelect = document.getElementById("task-status");
+
+            const draft = {
+                title: titleInput ? titleInput.value : "",
+                description: descriptionInput ? descriptionInput.value : "",
+                dueDate: dueInput ? dueInput.value : "",
+                priority: prioritySelect ? prioritySelect.value : "Medium",
+                status: statusSelect ? statusSelect.value : "To do"
+            };
+
+            const problems = taskProblems(draft);
+
+            if (problems.length) {
+                openTaskForm(taskId, draft, problems[0]);
+
+                return false;
+            }
+
+            const tasks = loadTasks();
+            const now = Date.now();
+            const fields = {
+                title: draft.title.trim(),
+                description: draft.description.trim(),
+                dueDate: draft.dueDate,
+                priority: draft.priority,
+                status: draft.status
+            };
+
+            let savedId = taskId;
+
+            if (taskId) {
+                const index = tasks.findIndex(item => item.id === taskId);
+
+                if (index === -1) {
+                    openTasks();
+
+                    return false;
+                }
+
+                const before = tasks[index];
+
+                tasks[index] = Object.assign({}, before, fields, {
+                    updatedAt: now,
+                    completedAt: fields.status === "Done" ? (before.completedAt > 0 ? before.completedAt : now) : 0
+                });
+            } else {
+                const created = Object.assign({
+                    id: makeId("task"),
+                    createdAt: now,
+                    updatedAt: now,
+                    completedAt: fields.status === "Done" ? now : 0
+                }, fields);
+
+                tasks.push({
+                    id: created.id,
+                    title: created.title,
+                    description: created.description,
+                    dueDate: created.dueDate,
+                    priority: created.priority,
+                    status: created.status,
+                    createdAt: created.createdAt,
+                    updatedAt: created.updatedAt,
+                    completedAt: created.completedAt
+                });
+
+                savedId = created.id;
+            }
+
+            if (!storeTasks(tasks)) {
+                openTaskForm(taskId, draft, TASK_SAVE_FAILED);
+
+                return false;
+            }
+
+            refreshNotifications();
+
+            openTask(savedId);
+
+            return true;
+        }
+
+        function setTaskStatus(taskId, status) {
+            if (!TASK_STATUSES.includes(status)) {
+                return;
+            }
+
+            const tasks = loadTasks();
+            const index = tasks.findIndex(item => item.id === taskId);
+
+            if (index === -1) {
+                openTasks();
+
+                return;
+            }
+
+            const now = Date.now();
+
+            tasks[index] = Object.assign({}, tasks[index], {
+                status: status,
+                updatedAt: now,
+                completedAt: status === "Done" ? now : 0
+            });
+
+            if (!storeTasks(tasks)) {
+                taskPageError = TASK_UPDATE_FAILED;
+                openTask(taskId);
+
+                return;
+            }
+
+            taskPageError = "";
+
+            refreshNotifications();
+
+            openTask(taskId);
+        }
+
+        function deleteTask(taskId) {
+            const tasks = loadTasks();
+
+            if (!tasks.some(item => item.id === taskId)) {
+                openTasks();
+
+                return;
+            }
+
+            if (!confirm("Delete this task? This cannot be undone.")) {
+                return;
+            }
+
+            if (!storeTasks(tasks.filter(item => item.id !== taskId))) {
+                taskPageError = TASK_DELETE_FAILED;
+                openTasks();
+
+                return;
+            }
+
+            taskPageError = "";
+
+            refreshNotifications();
+
+            openTasks();
+        }
+
+        /* One reminder per unfinished task, in the band that matches its due
+           date. Finishing or deleting the task removes the reminder on the
+           next refresh, because the reminder is derived, never stored twice. */
+        function taskReminderFor(task) {
+            if (!task || typeof task.id !== "string" || !task.id || task.status === "Done") {
+                return null;
+            }
+
+            const days = taskDueDays(task);
+
+            if (days === null || days > TASK_REMINDER_WINDOW_DAYS) {
+                return null;
+            }
+
+            const name = task.title || "Untitled task";
+            const priority = task.priority === "High" ? " This task is high priority." : "";
+
+            let band = "week";
+            let title = "Task coming up";
+            let message = "";
+
+            if (days < 0) {
+                band = "overdue";
+                title = "Task overdue";
+                message = days === -1
+                    ? name + " was due yesterday."
+                    : name + " was due " + Math.abs(days) + " days ago.";
+            } else if (days === 0) {
+                band = "today";
+                title = "Task due today";
+                message = name + " is due today.";
+            } else if (days === 1) {
+                band = "tomorrow";
+                message = name + " is due tomorrow.";
+            } else {
+                message = name + " is due in " + days + " days.";
+            }
+
+            return {
+                id: "task:" + task.id + ":" + band,
+                type: "task",
+                title: title,
+                message: message + priority,
+                date: task.dueDate,
+                relatedId: task.id
+            };
+        }
+
+        function desiredTaskNotifications() {
+            return loadTasks()
+                .map(task => taskReminderFor(task))
+                .filter(Boolean);
+        }
+
         /* ===== Notifications and reminders =====
 
            Reminders are derived from the Study records that already exist.
@@ -3706,12 +4956,13 @@
            generating once, twice, ten times or after a refresh always produces
            exactly the same set. Nothing here uses random ids. */
 
-        const NOTIFICATION_TYPES = ["assessment", "session", "motivation"];
+        const NOTIFICATION_TYPES = ["assessment", "session", "motivation", "task"];
 
         const NOTIFICATION_TYPE_LABELS = {
             assessment: "Assessment reminder",
             session: "Study session",
-            motivation: "Motivation"
+            motivation: "Motivation",
+            task: "Task reminder"
         };
 
         /* An assessment further away than this is not worth a reminder yet, so
@@ -3722,6 +4973,14 @@
            dismissed id is never generated again, but the list cannot grow
            without bound. */
         const NOTIFICATION_TOMBSTONE_LIMIT = 50;
+
+        /* A calm, visible message shown on the Reminders screen when this
+           device refuses a reminder-state read or write. */
+        const NOTIFICATION_SAVE_FAILED = "Your reminder change could not be saved on this device. Your reminders were left as they were.";
+        const NOTIFICATION_READ_FAILED = "Your reminders could not be read from this device. They were left unchanged.";
+
+        let notificationStorageError = "";
+        let notificationLifecycleStarted = false;
 
         /* Original, unattributed encouragement. These are not quotations and
            are not attributed to anyone. */
@@ -3736,42 +4995,71 @@
             "Asking for help early is a study skill, not a weakness."
         ];
 
-        function loadNotifications() {
+        /* Returns both the list and whether storage could actually be read,
+           so callers can avoid overwriting data they could not read. */
+        function readNotifications() {
+            let raw;
+
             try {
-                const raw = localStorage.getItem(NOTIFICATIONS_KEY);
+                raw = localStorage.getItem(NOTIFICATIONS_KEY);
+            } catch (error) {
+                console.error(error);
+                notificationStorageError = NOTIFICATION_READ_FAILED;
 
-                if (!raw) {
-                    return [];
-                }
+                return { ok: false, notifications: [] };
+            }
 
+            if (!raw) {
+                return { ok: true, notifications: [] };
+            }
+
+            try {
                 const parsed = JSON.parse(raw);
 
                 if (!Array.isArray(parsed)) {
-                    return [];
+                    return { ok: true, notifications: [] };
                 }
 
-                return parsed
-                    .filter(item => item && typeof item === "object" && typeof item.id === "string" && item.id)
-                    .map(item => ({
-                        id: item.id,
-                        type: NOTIFICATION_TYPES.includes(item.type) ? item.type : "motivation",
-                        title: typeof item.title === "string" ? item.title : "",
-                        message: typeof item.message === "string" ? item.message : "",
-                        date: typeof item.date === "string" ? item.date : "",
-                        relatedId: typeof item.relatedId === "string" ? item.relatedId : "",
-                        createdAt: typeof item.createdAt === "number" ? item.createdAt : 0,
-                        read: item.read === true,
-                        dismissed: item.dismissed === true
-                    }));
+                return {
+                    ok: true,
+                    notifications: parsed
+                        .filter(item => item && typeof item === "object" && typeof item.id === "string" && item.id)
+                        .map(item => ({
+                            id: item.id,
+                            type: NOTIFICATION_TYPES.includes(item.type) ? item.type : "motivation",
+                            title: typeof item.title === "string" ? item.title : "",
+                            message: typeof item.message === "string" ? item.message : "",
+                            date: typeof item.date === "string" ? item.date : "",
+                            relatedId: typeof item.relatedId === "string" ? item.relatedId : "",
+                            createdAt: typeof item.createdAt === "number" ? item.createdAt : 0,
+                            read: item.read === true,
+                            dismissed: item.dismissed === true
+                        }))
+                };
             } catch (error) {
                 console.error(error);
 
-                return [];
+                return { ok: true, notifications: [] };
             }
         }
 
+        function loadNotifications() {
+            return readNotifications().notifications;
+        }
+
+        /* Returns true only when the write reached the device. */
         function saveNotifications(notifications) {
-            localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notifications));
+            try {
+                localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notifications));
+                notificationStorageError = "";
+
+                return true;
+            } catch (error) {
+                console.error(error);
+                notificationStorageError = NOTIFICATION_SAVE_FAILED;
+
+                return false;
+            }
         }
 
         function localDayKey(timestamp) {
@@ -3839,10 +5127,8 @@
                 message = time
                     ? name + " is tomorrow at " + time + "."
                     : name + " is tomorrow.";
-            } else if (band === "3d") {
-                message = name + " is in 3 days. Time to plan your revision.";
             } else {
-                message = name + " is in a week. Time to plan your revision.";
+                message = name + " is in " + daysUntil + " days. Time to plan your revision.";
             }
 
             return {
@@ -3944,29 +5230,83 @@
             return desired;
         }
 
+        /* When old data holds two copies of the same reminder id, merge them
+           into one. A dismissed copy wins so a dismissal is never undone. A
+           read copy is preserved only when every copy was read, so a real
+           unread reminder is never silently hidden. */
+        function mergeNotificationCopies(copies) {
+            const base = copies[0];
+            const dismissed = copies.some(item => item.dismissed);
+            const read = dismissed || copies.every(item => item.read);
+            let createdAt = 0;
+
+            copies.forEach(item => {
+                if (item.createdAt > 0 && (!createdAt || item.createdAt < createdAt)) {
+                    createdAt = item.createdAt;
+                }
+            });
+
+            return Object.assign({}, base, {
+                createdAt: createdAt || base.createdAt || 0,
+                read: read,
+                dismissed: dismissed
+            });
+        }
+
+        function previousNotificationsById(existing) {
+            const grouped = new Map();
+
+            existing.forEach(item => {
+                if (!grouped.has(item.id)) {
+                    grouped.set(item.id, []);
+                }
+
+                grouped.get(item.id).push(item);
+            });
+
+            const previous = new Map();
+
+            grouped.forEach((copies, id) => previous.set(id, mergeNotificationCopies(copies)));
+
+            return previous;
+        }
+
         /* Idempotent generation. Existing read and dismissed state is carried
            over, and an active reminder that is no longer wanted is dropped -
            which is how deleting an assessment, or completing a session, removes
            its reminders without touching the Study records themselves.
            Dismissed reminders are kept only as tombstones so the same id can
-           never come back. */
+           never come back. Duplicate wanted or stored ids reconcile to one.
+           Motivation reminders are always stored as read. */
         function refreshNotifications() {
             const now = Date.now();
-            const existing = loadNotifications();
-            const previous = new Map(existing.map(item => [item.id, item]));
+            const read = readNotifications();
+
+            if (!read.ok) {
+                return [];
+            }
+
+            const previous = previousNotificationsById(read.notifications);
             const kept = [];
             const tombstones = [];
-            const wanted = new Set();
+            const wanted = new Map();
 
-            desiredNotifications().forEach(reminder => {
-                wanted.add(reminder.id);
+            /* Task reminders are added first and are not gated on courses: a
+               student with no course yet can still be reminded of a task. */
+            desiredTaskNotifications().concat(desiredNotifications()).forEach(reminder => {
+                if (reminder && reminder.id && !wanted.has(reminder.id)) {
+                    wanted.set(reminder.id, reminder);
+                }
+            });
 
-                const before = previous.get(reminder.id);
+            wanted.forEach((reminder, id) => {
+                const before = previous.get(id);
+                const isMotivation = reminder.type === "motivation";
 
                 /* A reminder the student dismissed stays dismissed: the id is
                    deterministic, so regenerating it must never resurrect it. */
                 if (before && before.dismissed) {
-                    tombstones.push(before);
+                    tombstones.push(isMotivation ? Object.assign({}, before, { read: true }) : before);
                     return;
                 }
 
@@ -3978,14 +5318,16 @@
                     date: reminder.date,
                     relatedId: reminder.relatedId,
                     createdAt: before ? before.createdAt : now,
-                    read: before ? before.read : false,
+                    read: isMotivation ? true : before ? before.read : false,
                     dismissed: false
                 });
             });
 
-            existing
-                .filter(item => !wanted.has(item.id) && item.dismissed)
-                .forEach(item => tombstones.push(item));
+            previous.forEach((item, id) => {
+                if (!wanted.has(id) && item.dismissed) {
+                    tombstones.push(item);
+                }
+            });
 
             tombstones
                 .sort((a, b) => b.createdAt - a.createdAt)
@@ -3999,6 +5341,15 @@
 
         function sortNotifications(notifications) {
             return [...notifications].sort((a, b) => {
+                const aMotivation = a.type === "motivation";
+                const bMotivation = b.type === "motivation";
+
+                /* Motivation is encouragement, never urgency: it always sits
+                   after task, assessment and session reminders. */
+                if (aMotivation !== bMotivation) {
+                    return aMotivation ? 1 : -1;
+                }
+
                 if (a.read !== b.read) {
                     return a.read ? 1 : -1;
                 }
@@ -4020,56 +5371,80 @@
         }
 
         function unreadNotificationCount() {
-            return loadNotifications().filter(item => !item.dismissed && !item.read).length;
+            return readNotifications().notifications.filter(item =>
+                !item.dismissed && !item.read && item.type !== "motivation"
+            ).length;
         }
 
         function updateNotification(notificationId, changes) {
-            const notifications = loadNotifications();
+            const read = readNotifications();
+
+            if (!read.ok) {
+                return false;
+            }
+
+            const notifications = read.notifications;
             const index = notifications.findIndex(item => item.id === notificationId);
 
             if (index === -1) {
-                return;
+                return false;
             }
 
             notifications[index] = Object.assign({}, notifications[index], changes);
 
-            saveNotifications(notifications);
+            return saveNotifications(notifications);
+        }
+
+        function reopenAfterNotificationChange(saved) {
+            if (saved) {
+                openNotifications();
+            } else {
+                /* Keep the calm error and the stored state on screen instead
+                   of running a refresh that could hide the failed change. */
+                openNotifications({ skipRefresh: true });
+            }
         }
 
         function markNotificationRead(notificationId) {
-            updateNotification(notificationId, { read: true });
-
-            openNotifications();
+            reopenAfterNotificationChange(updateNotification(notificationId, { read: true }));
         }
 
         function markAllNotificationsRead() {
-            saveNotifications(
-                loadNotifications().map(item =>
-                    item.dismissed ? item : Object.assign({}, item, { read: true })
-                )
-            );
+            const read = readNotifications();
 
-            openNotifications();
-        }
-
-        function dismissNotification(notificationId) {
-            updateNotification(notificationId, { read: true, dismissed: true });
-
-            openNotifications();
-        }
-
-        function clearAllNotifications() {
-            if (!confirm("Clear all notifications? New reminders will appear as your assessments and sessions change.")) {
+            if (!read.ok) {
+                reopenAfterNotificationChange(false);
                 return;
             }
 
-            saveNotifications(
-                loadNotifications().map(item =>
+            reopenAfterNotificationChange(saveNotifications(
+                read.notifications.map(item =>
+                    item.dismissed ? item : Object.assign({}, item, { read: true })
+                )
+            ));
+        }
+
+        function dismissNotification(notificationId) {
+            reopenAfterNotificationChange(updateNotification(notificationId, { read: true, dismissed: true }));
+        }
+
+        function clearAllNotifications() {
+            if (!confirm("Clear all notifications? New reminders will appear when tasks, assessments and sessions change.")) {
+                return;
+            }
+
+            const read = readNotifications();
+
+            if (!read.ok) {
+                reopenAfterNotificationChange(false);
+                return;
+            }
+
+            reopenAfterNotificationChange(saveNotifications(
+                read.notifications.map(item =>
                     item.dismissed ? item : Object.assign({}, item, { read: true, dismissed: true })
                 )
-            );
-
-            openNotifications();
+            ));
         }
 
         /* Notification content is built with createElement and textContent, so
@@ -4118,6 +5493,12 @@
                 return "";
             }
 
+            /* A task reminder carries a plain calendar date, so it is shown
+               with the Tasks formatter and never read as an assessment. */
+            if (notification.type === "task") {
+                return "Due " + taskDateLabel(day);
+            }
+
             if (notification.type === "session") {
                 return formatSessionDate({ date: day, startTime: time }) + (time ? " · " + time : "");
             }
@@ -4132,7 +5513,7 @@
             const type = notificationElement(
                 "span",
                 "notification-type",
-                (notification.type === "assessment" ? "🔔 " : notification.type === "session" ? "📚 " : "💡 ") +
+                (notification.type === "assessment" ? "🔔 " : notification.type === "session" ? "📚 " : notification.type === "task" ? "✅ " : "💡 ") +
                     (NOTIFICATION_TYPE_LABELS[notification.type] || "Reminder")
             );
 
@@ -4183,18 +5564,28 @@
                 notificationElement(
                     "p",
                     "",
-                    "No reminders right now. Skolar will let you know when an assessment gets close or a study session is planned."
+                    "No reminders right now. Skolar will let you know when a task is due, an assessment gets close or a study session is planned. Timetable class reminders are not included yet."
                 )
             );
 
             return empty;
         }
 
-        function openNotifications() {
-            refreshNotifications();
+        function notificationErrorBox(message) {
+            const box = notificationElement("p", "form-error visible notification-error", message);
+
+            box.setAttribute("role", "alert");
+
+            return box;
+        }
+
+        function openNotifications(options) {
+            if (!options || !options.skipRefresh) {
+                refreshNotifications();
+            }
 
             const notifications = activeNotifications();
-            const unread = notifications.filter(item => !item.read).length;
+            const unread = notifications.filter(item => !item.read && item.type !== "motivation").length;
 
             const page = notificationElement("div", "study-page");
 
@@ -4202,11 +5593,19 @@
 
             page.appendChild(back);
 
+            if (notificationStorageError) {
+                page.appendChild(notificationErrorBox(notificationStorageError));
+            }
+
             const heading = notificationElement("div", "study-heading");
 
-            heading.appendChild(notificationElement("h1", "", "🔔 Reminders"));
+            heading.appendChild(notificationElement("h1", "", "🔔 Reminders for tasks and study"));
             heading.appendChild(
-                notificationElement("p", "", "Assessment deadlines, planned sessions and a little encouragement.")
+                notificationElement(
+                    "p",
+                    "",
+                    "Tasks, assessment deadlines, planned sessions and a little encouragement. Timetable class reminders are not included yet."
+                )
             );
 
             page.appendChild(heading);
@@ -4260,6 +5659,39 @@
             }
 
             document.body.replaceChildren(page);
+        }
+
+        /* Initial load and returning to the tab keep reminders current. There
+           is no polling timer: the page wakes only on those two events and on
+           the existing data-change calls. Today remains read-only. */
+        function refreshNotificationsWhenVisible() {
+            if (document.visibilityState === "visible") {
+                refreshNotifications();
+            }
+        }
+
+        function startNotificationLifecycle() {
+            if (notificationLifecycleStarted || typeof document === "undefined") {
+                return;
+            }
+
+            notificationLifecycleStarted = true;
+
+            if (typeof document.addEventListener !== "function") {
+                if (document.readyState !== "loading") {
+                    refreshNotifications();
+                }
+
+                return;
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", () => refreshNotifications());
+            } else {
+                refreshNotifications();
+            }
+
+            document.addEventListener("visibilitychange", refreshNotificationsWhenVisible);
         }
 
         /* ============================================================
@@ -4582,6 +6014,11 @@
                 return false;
             }
 
+            /* Reconcile reminders against the restored data straight away.
+               Refresh is safe: a storage failure is caught and never undoes
+               the successful restore. */
+            refreshNotifications();
+
             const restoredCount = result.restored.length;
             const remaining = SkolarBackup.BACKUP_KEYS.length - restoredCount;
 
@@ -4617,6 +6054,10 @@
 
             return true;
         }
+
+        /* All reminder code is defined now, so begin the light startup and
+           visibility refresh lifecycle for the page. */
+        startNotificationLifecycle();
 
         /* ============================================================
            Private Journal
@@ -4983,6 +6424,959 @@
 
             return true;
         }
+
+        /* --- wisdom screen: start --- */
+        /* The Wisdom screen. The reflections and the favourites rules live in
+           wisdom.js (SkolarWisdom); this block only builds the page.
+           Favourites are stored under skolar.wisdomFavourites and are part of
+           Backup & Restore. */
+
+        const WISDOM_ALL_FILTER = "all";
+        const WISDOM_SAVED_FILTER = "saved";
+
+        let wisdomDailyId = null;
+        let wisdomFilter = WISDOM_ALL_FILTER;
+
+        function wisdomApi() {
+            return typeof SkolarWisdom === "undefined" ? null : SkolarWisdom;
+        }
+
+        function wisdomStorage() {
+            try {
+                return typeof localStorage === "undefined" ? null : localStorage;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function wisdomElement(tag, className, text) {
+            const element = document.createElement(tag);
+
+            if (className) {
+                element.className = className;
+            }
+
+            if (typeof text === "string") {
+                element.textContent = text;
+            }
+
+            return element;
+        }
+
+        function wisdomMessage(message) {
+            const status = document.getElementById("wisdom-status");
+
+            if (status) {
+                status.textContent = message;
+            }
+
+            return message;
+        }
+
+        function wisdomSaveButton(id) {
+            const button = wisdomElement("button", "journal-entry-edit wisdom-save");
+            button.type = "button";
+            button.addEventListener("click", () => {
+                toggleWisdomFavourite(button.getAttribute("data-wisdom-save"), button);
+            });
+            updateWisdomSaveButton(button, id);
+
+            return button;
+        }
+
+        function updateWisdomSaveButton(button, id) {
+            const api = wisdomApi();
+            const entry = api ? api.entryById(id) : null;
+            const saved = api ? api.isFavourite(wisdomStorage(), id) : false;
+            const title = entry ? entry.text.slice(0, 60) : "this reflection";
+
+            button.setAttribute("data-wisdom-save", id || "");
+            button.textContent = saved ? "Saved" : "Save";
+            button.setAttribute("aria-pressed", saved ? "true" : "false");
+            button.setAttribute(
+                "aria-label",
+                (saved ? "Remove saved reflection: " : "Save reflection: ") + title
+            );
+
+            return saved;
+        }
+
+        function toggleWisdomFavourite(id, button) {
+            const api = wisdomApi();
+
+            if (!api || !id) {
+                return false;
+            }
+
+            const result = api.toggleFavourite(wisdomStorage(), id);
+
+            if (!result.ok) {
+                wisdomMessage("This browser could not save your choice, so nothing was changed.");
+                return false;
+            }
+
+            wisdomMessage(result.saved ? "Saved to your collection." : "Removed from your collection.");
+
+            if (button) {
+                updateWisdomSaveButton(button, id);
+            }
+
+            if (wisdomFilter === WISDOM_SAVED_FILTER) {
+                renderWisdomList();
+            }
+
+            return true;
+        }
+
+        function wisdomAttribution(entry) {
+            const row = wisdomElement("p", "wisdom-attribution");
+            const api = wisdomApi();
+            row.appendChild(wisdomElement("span", "wisdom-author", "— " + entry.author));
+            row.appendChild(wisdomElement("cite", "wisdom-source", entry.source));
+
+            /* A King James passage carries the Cambridge acknowledgement
+               with it, on the daily card and in the collection. Other texts
+               have no notice, so the line is left out. */
+            const notice = api ? api.licenceNotice(entry) : "";
+
+            if (notice) {
+                row.appendChild(wisdomElement("span", "wisdom-licence", notice));
+            }
+
+            return row;
+        }
+
+        function wisdomDailyBody(entry) {
+            const body = document.createDocumentFragment();
+
+            if (!entry) {
+                body.appendChild(
+                    wisdomElement("p", "wisdom-empty", "No reflection is available right now. Please refresh the page.")
+                );
+                return body;
+            }
+
+            body.appendChild(wisdomElement("blockquote", "wisdom-reflection", entry.text));
+            body.appendChild(wisdomAttribution(entry));
+            body.appendChild(wisdomElement("p", "wisdom-context", entry.context));
+
+            return body;
+        }
+
+        function renderWisdomDaily() {
+            const api = wisdomApi();
+            const body = document.getElementById("wisdom-daily-body");
+            const entry = api && wisdomDailyId ? api.entryById(wisdomDailyId) : null;
+
+            if (body) {
+                body.replaceChildren(wisdomDailyBody(entry));
+            }
+
+            const saveButton = document.querySelector("[data-wisdom-daily-save]");
+
+            if (saveButton) {
+                if (entry) {
+                    saveButton.hidden = false;
+                    updateWisdomSaveButton(saveButton, entry.id);
+                } else {
+                    saveButton.hidden = true;
+                }
+            }
+
+            return entry;
+        }
+
+        function showNextWisdom() {
+            const api = wisdomApi();
+
+            if (!api || !wisdomDailyId) {
+                return false;
+            }
+
+            const entry = api.nextEntry(wisdomDailyId);
+            wisdomDailyId = entry.id;
+            wisdomMessage("");
+            renderWisdomDaily();
+
+            return true;
+        }
+
+        function wisdomVisibleEntries() {
+            const api = wisdomApi();
+
+            if (!api) {
+                return [];
+            }
+
+            const all = api.entries();
+
+            if (wisdomFilter === WISDOM_SAVED_FILTER) {
+                const saved = api.loadFavourites(wisdomStorage());
+
+                return all.filter(item => saved.indexOf(item.id) !== -1);
+            }
+
+            if (wisdomFilter !== WISDOM_ALL_FILTER) {
+                return all.filter(item => item.themes.indexOf(wisdomFilter) !== -1);
+            }
+
+            return all;
+        }
+
+        function wisdomEmptyState() {
+            const box = wisdomElement("div", "wisdom-empty");
+            const saved = wisdomFilter === WISDOM_SAVED_FILTER;
+            const api = wisdomApi();
+
+            box.appendChild(
+                wisdomElement("h2", "", saved ? "Nothing saved yet" : "No reflections here")
+            );
+            box.appendChild(
+                wisdomElement(
+                    "p",
+                    "",
+                    !api
+                        ? "The reflection collection could not be loaded. Refresh the page to try again."
+                        : saved
+                            ? "Choose Save on any reflection to keep it in this view."
+                            : "There is nothing to show for this filter yet."
+                )
+            );
+
+            return box;
+        }
+
+        function wisdomEntryCard(entry) {
+            const api = wisdomApi();
+            const card = wisdomElement("article", "wisdom-card");
+
+            card.appendChild(wisdomElement("blockquote", "wisdom-reflection wisdom-reflection-small", entry.text));
+            card.appendChild(wisdomAttribution(entry));
+
+            const foot = wisdomElement("div", "wisdom-card-foot");
+
+            foot.appendChild(wisdomElement("span", "type-badge", api ? api.streamLabel(entry.stream) : ""));
+            foot.appendChild(wisdomSaveButton(entry.id));
+            card.appendChild(foot);
+
+            return card;
+        }
+
+        function renderWisdomList() {
+            const list = document.getElementById("wisdom-list");
+            const api = wisdomApi();
+
+            if (!list) {
+                return false;
+            }
+
+            const visible = wisdomVisibleEntries();
+            list.replaceChildren();
+
+            document.querySelectorAll("[data-wisdom-filter]").forEach(pill => {
+                pill.setAttribute(
+                    "aria-pressed",
+                    pill.getAttribute("data-wisdom-filter") === wisdomFilter ? "true" : "false"
+                );
+            });
+
+            if (!visible.length) {
+                list.appendChild(wisdomEmptyState());
+                return true;
+            }
+
+            const themes = api ? api.themes() : [];
+            const placed = [];
+
+            themes.forEach(theme => {
+                const group = visible.filter(entry => entry.themes[0] === theme.id);
+
+                group.forEach(entry => placed.push(entry.id));
+
+                if (!group.length) {
+                    return;
+                }
+
+                const section = wisdomElement("section", "wisdom-theme");
+                section.appendChild(
+                    wisdomElement("h3", "wisdom-theme-title", theme.label + " (" + group.length + ")")
+                );
+
+                const cards = wisdomElement("div", "wisdom-list");
+                group.forEach(entry => cards.appendChild(wisdomEntryCard(entry)));
+                section.appendChild(cards);
+                list.appendChild(section);
+            });
+
+            const rest = visible.filter(entry => placed.indexOf(entry.id) === -1);
+
+            if (rest.length) {
+                const section = wisdomElement("section", "wisdom-theme");
+                section.appendChild(wisdomElement("h3", "wisdom-theme-title", "More reflections"));
+
+                const cards = wisdomElement("div", "wisdom-list");
+                rest.forEach(entry => cards.appendChild(wisdomEntryCard(entry)));
+                section.appendChild(cards);
+                list.appendChild(section);
+            }
+
+            return true;
+        }
+
+        function wisdomFilterPills() {
+            const api = wisdomApi();
+            const bar = wisdomElement("div", "wisdom-filters");
+            bar.setAttribute("role", "group");
+            bar.setAttribute("aria-label", "Filter reflections");
+
+            const options = [
+                { id: WISDOM_ALL_FILTER, label: "All" },
+                { id: WISDOM_SAVED_FILTER, label: "Saved" }
+            ].concat(api ? api.themes() : []);
+
+            options.forEach(option => {
+                const pill = wisdomElement("button", "filter-pill", option.label);
+                pill.type = "button";
+                pill.setAttribute("data-wisdom-filter", option.id);
+                pill.setAttribute("aria-pressed", option.id === wisdomFilter ? "true" : "false");
+                pill.addEventListener("click", () => {
+                    wisdomFilter = option.id;
+                    wisdomMessage("");
+                    renderWisdomList();
+                });
+                bar.appendChild(pill);
+            });
+
+            return bar;
+        }
+
+        function openWisdom() {
+            const api = wisdomApi();
+            const today = api ? api.dailyEntry(new Date()) : null;
+
+            wisdomDailyId = today ? today.id : null;
+            wisdomFilter = WISDOM_ALL_FILTER;
+
+            const page = wisdomElement("div", "study-page");
+
+            const back = wisdomElement("button", "back-button", "← Back");
+            back.type = "button";
+            back.setAttribute("aria-label", "Back to Your Study");
+            back.addEventListener("click", openStudy);
+            page.appendChild(back);
+
+            const heading = wisdomElement("div", "study-heading");
+            heading.appendChild(wisdomElement("h1", "", "📖 Wisdom"));
+            heading.appendChild(
+                wisdomElement(
+                    "p",
+                    "",
+                    "A quiet place to think. One reflection each day, and a wider collection to browse when you want more."
+                )
+            );
+            page.appendChild(heading);
+
+            const daily = wisdomElement("section", "wisdom-daily");
+            daily.setAttribute("aria-labelledby", "wisdom-daily-label");
+
+            const label = wisdomElement("h2", "wisdom-daily-label", "Today's reflection");
+            label.id = "wisdom-daily-label";
+            daily.appendChild(label);
+
+            const body = wisdomElement("div", "wisdom-daily-body");
+            body.id = "wisdom-daily-body";
+            body.setAttribute("aria-live", "polite");
+            daily.appendChild(body);
+
+            const actions = wisdomElement("div", "wisdom-actions");
+            const save = wisdomElement("button", "journal-entry-edit wisdom-save");
+            save.type = "button";
+            save.setAttribute("data-wisdom-daily-save", "");
+            save.addEventListener("click", () => {
+                toggleWisdomFavourite(save.getAttribute("data-wisdom-save"), save);
+            });
+            actions.appendChild(save);
+
+            const next = wisdomElement("button", "back-button", "Next reflection");
+            next.type = "button";
+            next.setAttribute("aria-label", "Show another reflection");
+            next.addEventListener("click", showNextWisdom);
+            actions.appendChild(next);
+
+            daily.appendChild(actions);
+            page.appendChild(daily);
+
+            page.appendChild(wisdomFilterPills());
+
+            const list = wisdomElement("div", "wisdom-collection");
+            list.id = "wisdom-list";
+            page.appendChild(list);
+
+            const status = wisdomElement("p", "form-success", "");
+            status.id = "wisdom-status";
+            status.setAttribute("role", "status");
+            page.appendChild(status);
+
+            document.body.replaceChildren(page);
+
+            renderWisdomDaily();
+            renderWisdomList();
+        }
+
+        /* --- wisdom screen: end --- */
+
+        /* --- theme preferences: start --- */
+        /* Light, dark, or the device setting. The head script applies the saved
+           theme before the stylesheet loads, so there is no flash of the wrong
+           theme. These helpers read, save and preview the choice for the
+           Appearance screen. A missing or invalid value means "system". */
+        const THEME_KEY = "skolar.theme";
+        const THEME_CHOICES = ["light", "dark", "system"];
+        const DEFAULT_THEME = "system";
+
+        function normaliseTheme(value) {
+            return THEME_CHOICES.indexOf(value) !== -1 ? value : DEFAULT_THEME;
+        }
+
+        function browserThemeStorage() {
+            try {
+                return typeof localStorage === "undefined" ? null : localStorage;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function loadThemePreference(storage) {
+            const store = storage || browserThemeStorage();
+
+            if (!store) {
+                return DEFAULT_THEME;
+            }
+
+            try {
+                return normaliseTheme(store.getItem(THEME_KEY));
+            } catch (error) {
+                return DEFAULT_THEME;
+            }
+        }
+
+        function saveThemePreference(preference, storage) {
+            const store = storage || browserThemeStorage();
+            const safe = normaliseTheme(preference);
+
+            if (!store) {
+                return false;
+            }
+
+            try {
+                store.setItem(THEME_KEY, safe);
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        function themeMediaQuery() {
+            try {
+                return typeof window !== "undefined" && window.matchMedia
+                    ? window.matchMedia("(prefers-color-scheme: dark)")
+                    : null;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function resolveTheme(preference, themeMedia) {
+            const safe = normaliseTheme(preference);
+
+            if (safe === "light" || safe === "dark") {
+                return safe;
+            }
+
+            return themeMedia && themeMedia.matches ? "dark" : "light";
+        }
+
+        function applyTheme(preference, targetDocument, themeMedia) {
+            const resolved = resolveTheme(preference, themeMedia);
+            const doc = targetDocument || (typeof document === "undefined" ? null : document);
+            const root = doc && doc.documentElement;
+
+            if (root && root.setAttribute) {
+                root.setAttribute("data-theme", resolved);
+            }
+
+            return resolved;
+        }
+
+        function themeLabel(value) {
+            if (value === "light") {
+                return "Light";
+            }
+
+            if (value === "dark") {
+                return "Dark";
+            }
+
+            return "System default";
+        }
+
+        function themeHint(value) {
+            if (value === "light") {
+                return "Warm cream paper with sage accents.";
+            }
+
+            if (value === "dark") {
+                return "Warm charcoal with soft, calm text.";
+            }
+
+            return "Follow the colour setting of this device.";
+        }
+
+        function themeChoice() {
+            const checked = document.querySelector('input[name="theme-choice"]:checked');
+
+            return normaliseTheme(checked ? checked.value : DEFAULT_THEME);
+        }
+
+        function themeStatus(message) {
+            const status = document.getElementById("theme-status");
+
+            if (status) {
+                status.textContent = message;
+                status.className = message ? "form-success visible" : "form-success";
+            }
+        }
+
+        function previewThemeSettings() {
+            applyTheme(themeChoice(), document, themeMediaQuery());
+            themeStatus("");
+        }
+
+        function saveThemeSettings() {
+            const choice = themeChoice();
+
+            applyTheme(choice, document, themeMediaQuery());
+
+            if (saveThemePreference(choice)) {
+                themeStatus("Saved. Skolar keeps this look on this device.");
+                return true;
+            }
+
+            themeStatus("This browser could not save your choice. It applies until you refresh.");
+            return false;
+        }
+
+        function closeThemeSettings() {
+            applyTheme(loadThemePreference(), document, themeMediaQuery());
+            openStudy();
+        }
+
+        function themeButton(label, className, handler, type) {
+            const button = document.createElement("button");
+            button.type = type || "button";
+            button.className = className;
+            button.textContent = label;
+            button.addEventListener("click", handler);
+
+            return button;
+        }
+
+        function themeOption(value, current) {
+            const label = document.createElement("label");
+            label.className = "theme-option";
+
+            const input = document.createElement("input");
+            input.type = "radio";
+            input.name = "theme-choice";
+            input.value = value;
+            input.checked = value === current;
+            input.addEventListener("change", previewThemeSettings);
+
+            const body = document.createElement("span");
+            body.className = "theme-option-body";
+
+            const title = document.createElement("span");
+            title.className = "theme-option-title";
+            title.textContent = themeLabel(value);
+
+            const hint = document.createElement("span");
+            hint.className = "theme-option-hint";
+            hint.textContent = themeHint(value);
+
+            body.appendChild(title);
+            body.appendChild(hint);
+            label.appendChild(input);
+            label.appendChild(body);
+
+            return label;
+        }
+
+        function openAppearanceSettings() {
+            const current = loadThemePreference();
+
+            document.body.innerHTML = "";
+
+            const page = document.createElement("div");
+            page.className = "study-page";
+
+            const back = document.createElement("button");
+            back.type = "button";
+            back.className = "back-button";
+            back.textContent = "← Back to Your Study";
+            back.addEventListener("click", closeThemeSettings);
+            page.appendChild(back);
+
+            const heading = document.createElement("div");
+            heading.className = "study-heading";
+
+            const title = document.createElement("h1");
+            title.textContent = "🎨 Appearance";
+
+            const intro = document.createElement("p");
+            intro.textContent = "Choose how Skolar looks. Light and Dark override your device setting; System default follows it.";
+
+            heading.appendChild(title);
+            heading.appendChild(intro);
+            page.appendChild(heading);
+
+            const form = document.createElement("form");
+            form.className = "assessment-form";
+            form.setAttribute("novalidate", "novalidate");
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                saveThemeSettings();
+            });
+
+            const options = document.createElement("div");
+            options.className = "theme-options";
+            options.setAttribute("role", "radiogroup");
+            options.setAttribute("aria-label", "Appearance");
+
+            THEME_CHOICES.forEach(value => {
+                options.appendChild(themeOption(value, current));
+            });
+
+            form.appendChild(options);
+
+            const actions = document.createElement("div");
+            actions.className = "form-actions";
+            actions.appendChild(themeButton("Save", "add-course-button", saveThemeSettings, "submit"));
+            actions.appendChild(themeButton("Cancel", "back-button inline", closeThemeSettings));
+            form.appendChild(actions);
+
+            page.appendChild(form);
+
+            const status = document.createElement("p");
+            status.id = "theme-status";
+            status.className = "form-success";
+            status.setAttribute("role", "status");
+            page.appendChild(status);
+
+            document.body.appendChild(page);
+        }
+
+        /* --- theme preferences: end --- */
+
+        /* --- typography preferences: start --- */
+        /* Text size and line spacing for the whole page. The font is fixed to
+           Georgia, so a stored font name is ignored and an old choice cannot
+           bring another font back. Size and spacing are stored in localStorage
+           and re-applied on every load. Missing or invalid stored values fall
+           back to the safe defaults, one field at a time, so a damaged store
+           never leaves the page unreadable. The stored object keeps its shape
+           (fontFamily, fontSize, lineHeight) so backup and restore still work. */
+        const TYPOGRAPHY_KEY = "skolar.typography";
+        const TYPOGRAPHY_FONT = "Georgia";
+        const TYPOGRAPHY_FONT_STACK = "Georgia, 'Times New Roman', Times, serif";
+        const TYPOGRAPHY_FONT_SIZES = ["14px", "16px", "20px"];
+        const TYPOGRAPHY_LINE_HEIGHTS = ["1.15", "1.5", "1.85"];
+        const DEFAULT_TYPOGRAPHY = {
+            fontFamily: TYPOGRAPHY_FONT,
+            fontSize: "16px",
+            lineHeight: "1.5"
+        };
+
+        function normaliseTypography(preferences) {
+            const value = preferences && typeof preferences === "object" ? preferences : {};
+            const fontSize = TYPOGRAPHY_FONT_SIZES.indexOf(value.fontSize) !== -1
+                ? value.fontSize
+                : DEFAULT_TYPOGRAPHY.fontSize;
+            const lineHeight = TYPOGRAPHY_LINE_HEIGHTS.indexOf(value.lineHeight) !== -1
+                ? value.lineHeight
+                : DEFAULT_TYPOGRAPHY.lineHeight;
+
+            /* The font is fixed. Any stored value, including a valid name from
+               an older version, is replaced with Georgia. */
+            return { fontFamily: TYPOGRAPHY_FONT, fontSize: fontSize, lineHeight: lineHeight };
+        }
+
+        function browserTypographyStorage() {
+            try {
+                return typeof localStorage === "undefined" ? null : localStorage;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function loadTypographyPreferences(storage) {
+            const store = storage || browserTypographyStorage();
+
+            if (!store) {
+                return normaliseTypography(DEFAULT_TYPOGRAPHY);
+            }
+
+            try {
+                const raw = store.getItem(TYPOGRAPHY_KEY);
+
+                if (!raw) {
+                    return normaliseTypography(DEFAULT_TYPOGRAPHY);
+                }
+
+                return normaliseTypography(JSON.parse(raw));
+            } catch (error) {
+                return normaliseTypography(DEFAULT_TYPOGRAPHY);
+            }
+        }
+
+        function saveTypographyPreferences(preferences, storage) {
+            const store = storage || browserTypographyStorage();
+            const safe = normaliseTypography(preferences);
+
+            if (!store) {
+                return false;
+            }
+
+            try {
+                store.setItem(TYPOGRAPHY_KEY, JSON.stringify(safe));
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        function applyTypographyPreferences(preferences, targetDocument) {
+            const safe = normaliseTypography(preferences);
+            const doc = targetDocument || (typeof document === "undefined" ? null : document);
+
+            if (!doc || !doc.body || !doc.body.style) {
+                return safe;
+            }
+
+            const scale = parseInt(safe.fontSize, 10) / 16;
+
+            doc.body.style.setProperty("--font-family", TYPOGRAPHY_FONT_STACK);
+            doc.body.style.setProperty("--font-size", safe.fontSize);
+            doc.body.style.setProperty("--line-height", safe.lineHeight);
+
+            /* The page sets explicit sizes on many components, so the text size
+               choice scales the whole document rather than only the text that
+               happens to inherit from <body>. */
+            doc.body.style.setProperty("zoom", String(scale));
+
+            if (doc.documentElement && doc.documentElement.style) {
+                doc.documentElement.style.setProperty("--font-family", TYPOGRAPHY_FONT_STACK);
+                doc.documentElement.style.setProperty("--line-height", safe.lineHeight);
+            }
+
+            return safe;
+        }
+
+        function typographySizeLabel(value) {
+            if (value === "14px") {
+                return "Small (14px)";
+            }
+
+            if (value === "20px") {
+                return "Large (20px)";
+            }
+
+            return "Medium (16px)";
+        }
+
+        function typographySpacingLabel(value) {
+            if (value === "1.15") {
+                return "Tight (1.15)";
+            }
+
+            if (value === "1.85") {
+                return "Relaxed (1.85)";
+            }
+
+            return "Normal (1.5)";
+        }
+
+        function typographySelectValue(id, fallback) {
+            const node = document.getElementById(id);
+
+            return node && node.value ? node.value : fallback;
+        }
+
+        function typographyChoice() {
+            return normaliseTypography({
+                fontSize: typographySelectValue("typography-font-size", DEFAULT_TYPOGRAPHY.fontSize),
+                lineHeight: typographySelectValue("typography-line-height", DEFAULT_TYPOGRAPHY.lineHeight)
+            });
+        }
+
+        function typographyStatus(message) {
+            const status = document.getElementById("typography-status");
+
+            if (status) {
+                status.textContent = message;
+                status.className = message ? "form-success visible" : "form-success";
+            }
+        }
+
+        function previewTypographySettings() {
+            applyTypographyPreferences(typographyChoice());
+            typographyStatus("");
+        }
+
+        function saveTypographySettings() {
+            const choice = typographyChoice();
+
+            applyTypographyPreferences(choice);
+
+            if (saveTypographyPreferences(choice)) {
+                typographyStatus("Saved. Your choice applies to every page on this device.");
+                return true;
+            }
+
+            typographyStatus("This browser could not save your choice. It applies until you refresh.");
+            return false;
+        }
+
+        function restoreDefaultTypography() {
+            const defaults = normaliseTypography(DEFAULT_TYPOGRAPHY);
+            const pairs = [
+                ["typography-font-size", defaults.fontSize],
+                ["typography-line-height", defaults.lineHeight]
+            ];
+
+            pairs.forEach(pair => {
+                const node = document.getElementById(pair[0]);
+
+                if (node) {
+                    node.value = pair[1];
+                }
+            });
+
+            applyTypographyPreferences(defaults);
+
+            if (saveTypographyPreferences(defaults)) {
+                typographyStatus("Defaults restored and saved.");
+            } else {
+                typographyStatus("Defaults restored. This browser could not save the change.");
+            }
+        }
+
+        function closeTypographySettings() {
+            applyTypographyPreferences(loadTypographyPreferences());
+            openStudy();
+        }
+
+        function typographyField(id, label, options, current, formatLabel) {
+            const field = document.createElement("div");
+            field.className = "typography-field";
+
+            const labelNode = document.createElement("label");
+            labelNode.className = "form-label";
+            labelNode.setAttribute("for", id);
+            labelNode.textContent = label;
+
+            const select = document.createElement("select");
+            select.id = id;
+            select.name = id;
+
+            options.forEach(value => {
+                const option = document.createElement("option");
+                option.value = value;
+                option.textContent = formatLabel ? formatLabel(value) : value;
+                select.appendChild(option);
+            });
+
+            select.value = current;
+            select.addEventListener("change", previewTypographySettings);
+
+            field.appendChild(labelNode);
+            field.appendChild(select);
+
+            return field;
+        }
+
+        function typographyButton(label, className, handler, type) {
+            const button = document.createElement("button");
+            button.type = type || "button";
+            button.className = className;
+            button.textContent = label;
+            button.addEventListener("click", handler);
+
+            return button;
+        }
+
+        function openTypographySettings() {
+            const current = loadTypographyPreferences();
+
+            document.body.innerHTML = "";
+
+            const page = document.createElement("div");
+            page.className = "study-page";
+
+            const back = document.createElement("button");
+            back.type = "button";
+            back.className = "back-button";
+            back.textContent = "← Back to Your Study";
+            back.addEventListener("click", closeTypographySettings);
+            page.appendChild(back);
+
+            const heading = document.createElement("div");
+            heading.className = "study-heading";
+
+            const title = document.createElement("h1");
+            title.textContent = "🔤 Typography";
+
+            const intro = document.createElement("p");
+            intro.textContent = "Skolar uses Georgia. Choose a text size and line spacing; your choice is saved on this device and applies to every page.";
+
+            heading.appendChild(title);
+            heading.appendChild(intro);
+            page.appendChild(heading);
+
+            const form = document.createElement("form");
+            form.className = "assessment-form";
+            form.setAttribute("novalidate", "novalidate");
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                saveTypographySettings();
+            });
+
+            const fields = document.createElement("div");
+            fields.className = "typography-fields";
+            fields.appendChild(typographyField("typography-font-size", "Text size", TYPOGRAPHY_FONT_SIZES, current.fontSize, typographySizeLabel));
+            fields.appendChild(typographyField("typography-line-height", "Line spacing", TYPOGRAPHY_LINE_HEIGHTS, current.lineHeight, typographySpacingLabel));
+            form.appendChild(fields);
+
+            const actions = document.createElement("div");
+            actions.className = "form-actions";
+            actions.appendChild(typographyButton("Save", "add-course-button", saveTypographySettings, "submit"));
+            actions.appendChild(typographyButton("Restore defaults", "back-button inline", restoreDefaultTypography));
+            actions.appendChild(typographyButton("Cancel", "back-button inline", closeTypographySettings));
+            form.appendChild(actions);
+
+            page.appendChild(form);
+
+            const status = document.createElement("p");
+            status.id = "typography-status";
+            status.className = "form-success";
+            status.setAttribute("role", "status");
+            page.appendChild(status);
+
+            document.body.appendChild(page);
+        }
+
+        /* Apply the saved choice as soon as the page loads. */
+        applyTypographyPreferences(loadTypographyPreferences());
+        /* --- typography preferences: end --- */
 </script>
 
 </body>

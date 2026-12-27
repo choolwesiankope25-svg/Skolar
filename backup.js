@@ -50,8 +50,9 @@
 
     /* The actual keys this project uses:
          index.html: skolar.courses, skolar.topics, skolar.assessments,
-                     skolar.sessions, skolar.timetable, skolar.notifications,
-                     skolar.revisionCourses, skolar.privateJournal
+                     skolar.sessions, skolar.tasks, skolar.timetable,
+                     skolar.notifications, skolar.revisionCourses,
+                     skolar.privateJournal, skolar.wisdomFavourites
          app.js:     skolar.chatHistory
        `type` is the JSON shape the app stores there and validates against. */
     const BACKUP_KEYS = [
@@ -59,12 +60,23 @@
         { key: "skolar.topics", label: "Topics", type: "object" },
         { key: "skolar.assessments", label: "Assessments", type: "array" },
         { key: "skolar.sessions", label: "Study sessions", type: "array" },
+        { key: "skolar.tasks", label: "Tasks", type: "array" },
         { key: "skolar.timetable", label: "Timetable", type: "array" },
         { key: "skolar.revisionCourses", label: "Revision courses", type: "array" },
         { key: "skolar.notifications", label: "Reminders", type: "array" },
         { key: "skolar.chatHistory", label: "Chat history", type: "array" },
-        { key: "skolar.privateJournal", label: "Private journal", type: "array" }
+        { key: "skolar.privateJournal", label: "Private journal", type: "array" },
+        { key: "skolar.wisdomFavourites", label: "Wisdom favourites", type: "array" }
     ];
+
+    /* Wisdom favourites are a JSON array of reflection ids. A restored file
+       must never write a list that wisdom.js cannot read back, so the shape,
+       the duplicates and the size are checked before the write. Ids are not
+       checked against the current collection: an older backup may hold a
+       reflection that this build no longer ships, and dropping it silently
+       would lose the student's own choice. */
+    const WISDOM_FAVOURITES_MAX = 500;
+    const WISDOM_FAVOURITE_ID_MAX = 200;
 
     function isPlainObject(value) {
         return !!value && typeof value === "object" && !Array.isArray(value);
@@ -141,6 +153,44 @@
                 !Number.isFinite(parseInt(item.updatedAt, 10))) {
                 problems.push(label + " has no usable update date.");
             }
+        });
+
+        return problems;
+    }
+
+    function favouritesProblems(value) {
+        const problems = [];
+
+        if (!Array.isArray(value)) {
+            return problems;
+        }
+
+        if (value.length > WISDOM_FAVOURITES_MAX) {
+            problems.push(
+                "Wisdom favourites holds " + value.length + " entries, more than the " +
+                WISDOM_FAVOURITES_MAX + " this build accepts."
+            );
+        }
+
+        const seen = Object.create(null);
+
+        value.forEach((item, index) => {
+            const label = "Wisdom favourite " + (index + 1);
+
+            if (typeof item !== "string" || !item.trim()) {
+                problems.push(label + " is not a reflection id.");
+                return;
+            }
+
+            if (item.length > WISDOM_FAVOURITE_ID_MAX) {
+                problems.push(label + " is longer than " + WISDOM_FAVOURITE_ID_MAX + " characters.");
+            }
+
+            if (seen[item]) {
+                problems.push(label + " repeats an earlier id.");
+            }
+
+            seen[item] = true;
         });
 
         return problems;
@@ -334,6 +384,8 @@
                 );
             } else if (entry.key === "skolar.privateJournal") {
                 errors.push(...journalEntryProblems(backup.data[field]));
+            } else if (entry.key === "skolar.wisdomFavourites") {
+                errors.push(...favouritesProblems(backup.data[field]));
             }
         }
 
@@ -402,6 +454,10 @@
 
             if (entry.key === "skolar.privateJournal") {
                 errors.push(...journalEntryProblems(backup.data[field]));
+            }
+
+            if (entry.key === "skolar.wisdomFavourites") {
+                errors.push(...favouritesProblems(backup.data[field]));
             }
         }
 
