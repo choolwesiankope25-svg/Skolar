@@ -35,10 +35,12 @@ const REAL_KEYS = [
     "skolar.topics",
     "skolar.assessments",
     "skolar.sessions",
+    "skolar.tasks",
     "skolar.timetable",
     "skolar.revisionCourses",
     "skolar.notifications",
-    "skolar.chatHistory"
+    "skolar.chatHistory",
+    "skolar.wisdomFavourites"
 ];
 
 const VALID_TYPES = {
@@ -46,10 +48,12 @@ const VALID_TYPES = {
     "skolar.topics": {},
     "skolar.assessments": [],
     "skolar.sessions": [],
+    "skolar.tasks": [],
     "skolar.timetable": [],
     "skolar.revisionCourses": [],
     "skolar.notifications": [],
-    "skolar.chatHistory": []
+    "skolar.chatHistory": [],
+    "skolar.wisdomFavourites": []
 };
 
 /* ----------------------------------------------------------
@@ -119,10 +123,14 @@ function seedStorage() {
         "skolar.topics": JSON.stringify({ "course-1": [{ id: "t1", name: "Moles", status: "Completed" }] }),
         "skolar.assessments": JSON.stringify([{ id: "a1", name: "Mock exam" }]),
         "skolar.sessions": JSON.stringify([]),
+        "skolar.tasks": JSON.stringify([
+            { id: "task-1", title: "Read chapter 2", description: "", dueDate: "", priority: "Medium", status: "To do" }
+        ]),
         "skolar.timetable": JSON.stringify([{ id: "e1", day: "Monday" }]),
         "skolar.revisionCourses": JSON.stringify(["course-1"]),
         "skolar.notifications": JSON.stringify([{ id: "n1", type: "motivation" }]),
-        "skolar.chatHistory": JSON.stringify([{ role: "user", content: "hi" }])
+        "skolar.chatHistory": JSON.stringify([{ role: "user", content: "hi" }]),
+        "skolar.wisdomFavourites": JSON.stringify(["proverbs-soft-answer"])
     });
 }
 
@@ -533,6 +541,8 @@ test("a full export restores faithfully into an empty browser", () => {
     const result = SkolarBackup.restoreBackup(target, validated.backup);
 
     assert.equal(result.ok, true);
+    /* REAL_KEYS plus the private journal; REAL_KEYS already lists the
+       Wisdom favourites. */
     assert.equal(result.restored.length, REAL_KEYS.length + 1);
 
     for (const key of REAL_KEYS) {
@@ -637,7 +647,9 @@ test("downloadText refuses in an environment that cannot download", () => {
 
 function loadPage() {
     const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-    const start = html.indexOf("<script>");
+    /* The page has a small theme bootstrap script in <head>; the main page
+       script is the last one, so take that one. */
+    const start = html.lastIndexOf("<script>");
     const end = html.lastIndexOf("</script>");
 
     if (start === -1 || end === -1 || end < start) {
@@ -953,7 +965,9 @@ test("confirmBackupRestore applies a full backup and says so", async () => {
         "skolar.timetable": [],
         "skolar.revisionCourses": [],
         "skolar.notifications": [],
-        "skolar.chatHistory": [{ role: "assistant", content: "hello" }]
+        "skolar.tasks": [],
+        "skolar.chatHistory": [{ role: "assistant", content: "hello" }],
+        "skolar.wisdomFavourites": ["proverbs-soft-answer"]
     };
 
     await page.context.previewBackupRestore(fileInput(JSON.stringify({
@@ -968,11 +982,23 @@ test("confirmBackupRestore applies a full backup and says so", async () => {
     assert.equal(ok, true);
 
     for (const key of REAL_KEYS) {
+        if (key === "skolar.notifications") {
+            continue;
+        }
+
         assert.equal(page.storage.raw(key), JSON.stringify(replacement[key]), key + " was not restored");
     }
 
+    /* A successful restore now reconciles reminders against the restored data,
+       so an empty notification list becomes the daily motivation reminder. */
+    const reconciled = JSON.parse(page.storage.raw("skolar.notifications"));
+
+    assert.equal(reconciled.length, 1, "restore refreshes reminders immediately");
+    assert.equal(reconciled[0].type, "motivation");
+    assert.equal(reconciled[0].read, true, "motivation is stored read");
+
     assert.notDeepEqual(page.storage.dump(), original);
-    assert.match(page.elements["backup-import-status"].textContent, /Restored 8 sections/);
+    assert.match(page.elements["backup-import-status"].textContent, /Restored 10 sections/);
     assert.equal(page.elements["backup-import-error"].textContent, "");
     assert.equal(page.elements["backup-preview"].innerHTML, "", "the preview must clear after a restore");
 });
@@ -993,7 +1019,7 @@ test("confirmBackupRestore keeps keys the file does not mention and says so", as
 
     assert.equal(ok, true);
     assert.equal(page.storage.raw("skolar.assessments"), originalAssessments, "absent keys must be kept");
-    assert.match(page.elements["backup-import-status"].textContent, /8 sections were not in the file/);
+    assert.match(page.elements["backup-import-status"].textContent, /10 sections were not in the file/);
 });
 
 test("a storage failure during restore leaves the UI honest and the data intact", async () => {
